@@ -460,13 +460,13 @@ const Dashboard = () => {
 											setSelectedStudent(null);
 										}}
 									>
-										👥 Zarządzaj uczniami
+										Zarządzaj uczniami
 									</button>
 									<button
 										className={`student-item ${activeTab === "gallery" ? "active" : ""}`}
 										onClick={() => setActiveTab("gallery")}
 									>
-										🖼️ Galerie zrzutów
+										Galerie zrzutów
 									</button>
 									<button
 										className={`student-item ${activeTab === "groups" ? "active" : ""}`}
@@ -475,7 +475,7 @@ const Dashboard = () => {
 											setSelectedStudent(null);
 										}}
 									>
-										🏫 Zarządzaj Grupami
+										Zarządzaj Grupami
 									</button>
 								</div>
 
@@ -487,7 +487,10 @@ const Dashboard = () => {
 										>
 											Wybierz ucznia / grupę
 										</h2>
-										<ul className="student-list">
+										<ul
+											className="student-list"
+											style={{ maxHeight: "40vh", overflowY: "auto" }}
+										>
 											{students
 												.filter((s) => s.isApproved)
 												.map((student) => (
@@ -565,7 +568,6 @@ const Dashboard = () => {
 									</section>
 								)}
 
-								{/* ZAKŁADKA 2: ZARZĄDZANIE GRUPAMI (KREATOR GRUP) */}
 								{activeTab === "groups" && (
 									<section
 										className="dashboard-card users-card"
@@ -769,7 +771,7 @@ const Dashboard = () => {
 										onClick={() => navigate(`/room/${currentUser.uid}`)}
 										className="btn-join-room"
 									>
-										👤 Moja Tablica Prywatna
+										Moja Tablica
 									</button>
 
 									{groups
@@ -810,7 +812,7 @@ const Dashboard = () => {
 										className={`btn-filter ${!activeStudentGallery || activeStudentGallery === currentUser.uid ? "active" : ""}`}
 										onClick={() => setActiveStudentGallery(currentUser.uid)}
 									>
-										👤 Moje Prywatne
+										Moje Prywatne
 									</button>
 									{groups
 										.filter(

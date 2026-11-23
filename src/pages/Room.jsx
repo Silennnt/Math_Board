@@ -130,7 +130,7 @@ const Room = () => {
 	const { roomId } = useParams();
 	const navigate = useNavigate();
 	const { currentUser } = useAuth();
-
+	const isTutor = currentUser?.email === "dawidchrzaszcz64@gmail.com";
 	const stageRef = useRef(null);
 	const bgRectRef = useRef(null);
 	const containerRef = useRef(null);
@@ -1192,6 +1192,27 @@ const Room = () => {
 				e.target === e.target.getStage() || e.target === bgRectRef.current;
 
 			if (clickedOnEmpty) {
+				if (selectedIds.length > 0 && transformerRef.current) {
+					const trRect = transformerRef.current.getClientRect();
+					const ptr = e.target.getStage().getPointerPosition();
+					if (
+						trRect &&
+						trRect.width > 0 &&
+						ptr.x >= trRect.x &&
+						ptr.x <= trRect.x + trRect.width &&
+						ptr.y >= trRect.y &&
+						ptr.y <= trRect.y + trRect.height
+					) {
+						e.cancelBubble = true;
+						const firstNode = e.target.getStage().findOne("#" + selectedIds[0]);
+						if (firstNode) {
+							firstNode.startDrag();
+						}
+						return;
+					}
+				}
+
+				const pos = getLogicalPosition(e.target.getStage());
 				setSelectionBox({
 					startX: pos.x,
 					startY: pos.y,
@@ -1269,6 +1290,29 @@ const Room = () => {
 				name: myNameRef.current,
 			}).catch(() => {});
 			lastCursorUpdate.current = now;
+		}
+
+		if (
+			tool === "select" &&
+			!isPanning &&
+			!selectionBox &&
+			selectedIds.length > 0 &&
+			transformerRef.current
+		) {
+			const trRect = transformerRef.current.getClientRect();
+			const ptr = stage.getPointerPosition();
+			if (
+				trRect &&
+				trRect.width > 0 &&
+				ptr.x >= trRect.x &&
+				ptr.x <= trRect.x + trRect.width &&
+				ptr.y >= trRect.y &&
+				ptr.y <= trRect.y + trRect.height
+			) {
+				stage.container().style.cursor = "move";
+			} else if (e.target === stage || e.target === bgRectRef.current) {
+				stage.container().style.cursor = "default";
+			}
 		}
 
 		if (isPanning) {
@@ -1959,45 +2003,81 @@ const Room = () => {
 
 				<div className="toolbar-section">
 					<span className="tool-label">Tło</span>
-					<div className="bg-options">
+					<div
+						style={{
+							display: "grid",
+							gridTemplateColumns: "repeat(2, 1fr)",
+							gap: "10px",
+							width: "100%",
+							padding: "0 6px",
+						}}
+					>
 						<button
-							className={`tool-btn bg-toggle ${bgTheme === "dark" ? "active" : ""}`}
+							className={`tool-icon-btn ${bgTheme === "dark" ? "active" : ""}`}
 							onClick={() => setBgTheme("dark")}
+							title="Ciemne tło"
 						>
-							Ciemne
+							<svg
+								width="18"
+								height="18"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="2"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+							>
+								<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+							</svg>
 						</button>
 						<button
-							className={`tool-btn bg-toggle ${bgTheme === "light" ? "active" : ""}`}
+							className={`tool-icon-btn ${bgTheme === "light" ? "active" : ""}`}
 							onClick={() => setBgTheme("light")}
+							title="Jasne tło"
 						>
-							Jasne
+							<svg
+								width="18"
+								height="18"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="2"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+							>
+								<circle cx="12" cy="12" r="5"></circle>
+								<line x1="12" y1="1" x2="12" y2="3"></line>
+								<line x1="12" y1="21" x2="12" y2="23"></line>
+								<line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+								<line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+								<line x1="1" y1="12" x2="3" y2="12"></line>
+								<line x1="21" y1="12" x2="23" y2="12"></line>
+								<line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+								<line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+							</svg>
 						</button>
 					</div>
-					<button
-						className={`tool-btn bg-toggle ${showGrid ? "active" : ""}`}
-						onClick={() => setShowGrid(!showGrid)}
-					>
-						{showGrid ? "Wyłącz siatkę" : "Włącz siatkę"}
-					</button>
 				</div>
 
-				<div className="toolbar-section no-border">
-					<button
-						className="btn-save"
-						onClick={handleSaveScreenshot}
-						disabled={isSaving}
-						title="Generuje zrzut ekranu całego materiału, ale nie usuwa tablicy"
-					>
-						{isSaving ? "⏳" : "Zrób Zrzut"}
-					</button>
-					<button
-						className="btn-clear"
-						onClick={handleClearBoard}
-						title="Usuwa bieżący materiał, robiąc miejsce na nowy tydzień"
-					>
-						Wyczyść
-					</button>
-				</div>
+				{isTutor && (
+					<div className="toolbar-section no-border">
+						<button
+							className="btn-save"
+							onClick={handleSaveScreenshot}
+							disabled={isSaving}
+							title="Generuje zrzut ekranu całego materiału, ale nie usuwa tablicy"
+						>
+							{isSaving ? "⏳" : "Zrób Zrzut"}
+						</button>
+						<button
+							className="btn-clear"
+							onClick={handleClearBoard}
+							title="Usuwa bieżący materiał, robiąc miejsce na nowy tydzień"
+						>
+							Wyczyść
+						</button>
+					</div>
+				)}
 			</aside>
 
 			{showShapeMenu && (
