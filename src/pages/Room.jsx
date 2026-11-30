@@ -201,18 +201,19 @@ const InkItem = memo(
 				onDragMove: (e) => handlers.onDragMove(e, id),
 				onDragEnd: (e) => handlers.onDragEnd(e, id),
 				onTransformEnd: (e) => handlers.onTransformEnd(e, id),
-				onMouseDown: (e) => {
-					if (erasable) {
+				onPointerDown: (e) => {
+					if (erasable && handlers.canErase(e.evt)) {
 						e.cancelBubble = true;
 						handlers.eraseLine(id);
 					}
 				},
-				onMouseEnter: (e) => {
+				onPointerEnter: (e) => {
 					if (interactive)
 						e.target.getStage().container().style.cursor = "move";
-					if (erasable && e.evt.buttons === 1) handlers.eraseLine(id);
+					if (erasable && e.evt.buttons === 1 && handlers.canErase(e.evt))
+						handlers.eraseLine(id);
 				},
-				onMouseLeave: (e) => {
+				onPointerLeave: (e) => {
 					if (interactive)
 						e.target.getStage().container().style.cursor = "default";
 				},
@@ -331,20 +332,24 @@ const BoardText = memo(
 				onDblTap={(e) => handlers.onTextDblTap(e, t)}
 				shadowColor={glow ? "#00e5ff" : "transparent"}
 				shadowBlur={glow ? 6 : 0}
-				onMouseEnter={(e) => {
+				onPointerEnter={(e) => {
 					if (tool === "select")
 						e.target.getStage().container().style.cursor = "move";
 					if (tool === "text")
 						e.target.getStage().container().style.cursor = "text";
-					if (tool === "eraser-object" && e.evt.buttons === 1)
+					if (
+						tool === "eraser-object" &&
+						e.evt.buttons === 1 &&
+						handlers.canErase(e.evt)
+					)
 						handlers.eraseText(t.id);
 				}}
-				onMouseLeave={(e) => {
+				onPointerLeave={(e) => {
 					if (tool === "select")
 						e.target.getStage().container().style.cursor = "default";
 				}}
-				onMouseDown={(e) => {
-					if (tool === "eraser-object") {
+				onPointerDown={(e) => {
+					if (tool === "eraser-object" && handlers.canErase(e.evt)) {
 						e.cancelBubble = true;
 						handlers.eraseText(t.id);
 					}
@@ -446,6 +451,14 @@ const Room = () => {
 	const eraserRingRef = useRef(null);
 	const currentLineRef = useRef(null);
 	const handlersRef = useRef(null);
+
+	// --- Tablet: rysik + dotyk ---
+	const penDetectedRef = useRef(false); // true po pierwszym użyciu rysika => dotyk tylko nawiguje
+	const activePointerIdRef = useRef(null); // wskaźnik, który aktualnie rysuje
+	const activePointerTypeRef = useRef(null); // "mouse" | "pen" | "touch"
+	const pinchRef = useRef(null); // { lastCenter: {x,y}, lastDist }
+	const oneFingerPanRef = useRef(null); // { x, y } (clientX/Y) przy panningu jednym palcem
+	const touchGestureLockRef = useRef(false); // blokuje rysowanie palcem do podniesienia wszystkich palców
 
 	const colors = [
 		"#ffffff",
@@ -1239,7 +1252,6 @@ const Room = () => {
 		});
 	};
 
-	
 	const updateCurrentLine = (updater) => {
 		const prev = currentLineRef.current;
 		const next = typeof updater === "function" ? updater(prev) : updater;
@@ -2048,14 +2060,239 @@ const Room = () => {
 		}
 	};
 
-	useEffect(() => {
-		const handleGlobalMouseUp = () => {
-			if (isDrawing) {
-				handleMouseUp();
+	// --- Tablet: filtr wskaźników (palm rejection) ---
+	const isPointerAllowed = (evt) => {
+		if (evt.pointerType === "pen") {
+			penDetectedRef.current = true;
+			return true;
+		}
+		if (evt.pointerType === "touch") {
+			if (penDetectedRef.current) return false; // jest rysik => palec/dłoń nie rysuje
+			if (pinchRef.current || touchGestureLockRef.current) return false;
+			if (!evt.isPrimary) return false; // drugi palec nigdy nie rysuje
+		}
+		return true; // mysz
+	};
+
+	const handlePointerDown = (e) => {
+		const evt = e.evt;
+
+		if (evt.pointerType === "pen") {
+			// rysik dotknął ekranu: przerwij ewentualny panning dłonią/palcem
+			oneFingerPanRef.current = null;
+			pinchRef.current = null;
+		}
+
+		if (!isPointerAllowed(evt)) return;
+
+		// inny wskaźnik już rysuje: ignoruj
+		if (
+			activePointerIdRef.current !== null &&
+			activePointerIdRef.current !== evt.pointerId
+		)
+			return;
+
+		activePointerIdRef.current = evt.pointerId;
+		activePointerTypeRef.current = evt.pointerType;
+
+		// rysik/palec wyjeżdża poza canvas: zdarzenia dalej trafiają do sceny
+		try {
+			evt.target?.setPointerCapture?.(evt.pointerId);
+		} catch {
+			/* niektóre przeglądarki rzucają, gdy wskaźnik już zniknął */
+		}
+
+		handleMouseDown(e);
+	};
+
+	const handlePointerMove = (e) => {
+		const evt = e.evt;
+		if (pinchRef.current) return;
+
+		if (evt.pointerType === "touch") {
+			// dotyk nie ma "hovera": liczy się tylko palec, który zaczął rysować
+			if (activePointerIdRef.current !== evt.pointerId) return;
+		} else if (
+			activePointerIdRef.current !== null &&
+			activePointerIdRef.current !== evt.pointerId
+		) {
+			return;
+		}
+
+		handleMouseMove(e);
+	};
+
+	const handlePointerUp = (e) => {
+		const evt = e.evt;
+		if (activePointerIdRef.current !== evt.pointerId) return;
+
+		activePointerIdRef.current = null;
+		activePointerTypeRef.current = null;
+		try {
+			evt.target?.releasePointerCapture?.(evt.pointerId);
+		} catch {
+			/* ignore */
+		}
+
+		handleMouseUp();
+	};
+
+	// Anuluje to, co zaczął pierwszy palec, zanim położono drugi
+	const cancelActiveStroke = () => {
+		activePointerIdRef.current = null;
+		activePointerTypeRef.current = null;
+
+		// gumka pikselowa zapisuje na bieżąco: domykamy sesję, żeby Ctrl+Z dalej działało
+		if (eraseSessionRef.current) finishErase();
+
+		currentLineRef.current = null;
+		setCurrentLine(null);
+		setIsDrawing(false);
+
+		isTextDrawing.current = false;
+		textDragStart.current = null;
+		setTextDragBox(null);
+		setSelectionBox(null);
+		updateEraserRing(null);
+
+		// zatrzymaj przeciąganie obiektów rozpoczęte pierwszym palcem
+		stageRef.current?.find(".board-item").forEach((node) => {
+			if (node.isDragging()) node.stopDrag();
+		});
+	};
+
+	// --- Tablet: gesty dotykowe (pan + pinch-to-zoom) ---
+	const getTouchPoint = (touch, rect) => ({
+		x: touch.clientX - rect.left,
+		y: touch.clientY - rect.top,
+	});
+
+	const getDistance = (p1, p2) => Math.hypot(p2.x - p1.x, p2.y - p1.y);
+
+	const getCenter = (p1, p2) => ({
+		x: (p1.x + p2.x) / 2,
+		y: (p1.y + p2.y) / 2,
+	});
+
+	const handleTouchStart = (e) => {
+		const touches = e.evt.touches;
+
+		// rysik właśnie rysuje: dłoń na ekranie nic nie robi
+		if (activePointerTypeRef.current === "pen") return;
+
+		if (touches.length >= 2) {
+			e.evt.preventDefault();
+			cancelActiveStroke();
+			touchGestureLockRef.current = true;
+			oneFingerPanRef.current = null;
+			if (animationRef.current) cancelAnimationFrame(animationRef.current);
+			if (contextMenu) setContextMenu(null);
+
+			const rect = stageRef.current.container().getBoundingClientRect();
+			const p1 = getTouchPoint(touches[0], rect);
+			const p2 = getTouchPoint(touches[1], rect);
+			pinchRef.current = {
+				lastCenter: getCenter(p1, p2),
+				lastDist: getDistance(p1, p2),
+			};
+			return;
+		}
+
+		// tryb rysika: jeden palec przesuwa płótno
+		if (touches.length === 1 && penDetectedRef.current) {
+			if (animationRef.current) cancelAnimationFrame(animationRef.current);
+			oneFingerPanRef.current = {
+				x: touches[0].clientX,
+				y: touches[0].clientY,
+			};
+		}
+	};
+
+	const handleTouchMove = (e) => {
+		const touches = e.evt.touches;
+		if (activePointerTypeRef.current === "pen") return;
+
+		if (touches.length >= 2 && pinchRef.current) {
+			e.evt.preventDefault();
+
+			const rect = stageRef.current.container().getBoundingClientRect();
+			const p1 = getTouchPoint(touches[0], rect);
+			const p2 = getTouchPoint(touches[1], rect);
+			const newCenter = getCenter(p1, p2);
+			const newDist = getDistance(p1, p2);
+			const { lastCenter, lastDist } = pinchRef.current;
+
+			if (lastDist > 0) {
+				setStageConfig((prev) => {
+					let newScale = prev.scale * (newDist / lastDist);
+					if (newScale < 0.1) newScale = 0.1;
+					if (newScale > 10) newScale = 10;
+
+					// punkt płótna pod poprzednim środkiem palców...
+					const pointTo = {
+						x: (lastCenter.x - prev.x) / prev.scale,
+						y: (lastCenter.y - prev.y) / prev.scale,
+					};
+					// ...ląduje pod nowym środkiem => zoom + panning naraz
+					return {
+						scale: newScale,
+						x: newCenter.x - pointTo.x * newScale,
+						y: newCenter.y - pointTo.y * newScale,
+					};
+				});
 			}
+
+			pinchRef.current = { lastCenter: newCenter, lastDist: newDist };
+			return;
+		}
+
+		if (touches.length === 1 && oneFingerPanRef.current) {
+			e.evt.preventDefault();
+			const last = oneFingerPanRef.current;
+			const dx = touches[0].clientX - last.x;
+			const dy = touches[0].clientY - last.y;
+			oneFingerPanRef.current = {
+				x: touches[0].clientX,
+				y: touches[0].clientY,
+			};
+			setStageConfig((prev) => ({ ...prev, x: prev.x + dx, y: prev.y + dy }));
+		}
+	};
+
+	const handleTouchEnd = (e) => {
+		const touches = e.evt.touches;
+
+		if (touches.length < 2) pinchRef.current = null;
+
+		if (touches.length === 1 && penDetectedRef.current) {
+			// po pinchu zostaje jeden palec: płynnie przejdź w panning
+			oneFingerPanRef.current = {
+				x: touches[0].clientX,
+				y: touches[0].clientY,
+			};
+		}
+
+		if (touches.length === 0) {
+			pinchRef.current = null;
+			oneFingerPanRef.current = null;
+			touchGestureLockRef.current = false;
+		}
+	};
+
+	useEffect(() => {
+		const handleGlobalPointerUp = (ev) => {
+			// Stage już obsłużył to zdarzenie (wyzerował activePointerIdRef)
+			if (activePointerIdRef.current !== ev.pointerId) return;
+			activePointerIdRef.current = null;
+			activePointerTypeRef.current = null;
+			if (isDrawing) handleMouseUp();
 		};
-		window.addEventListener("mouseup", handleGlobalMouseUp);
-		return () => window.removeEventListener("mouseup", handleGlobalMouseUp);
+		window.addEventListener("pointerup", handleGlobalPointerUp);
+		window.addEventListener("pointercancel", handleGlobalPointerUp);
+		return () => {
+			window.removeEventListener("pointerup", handleGlobalPointerUp);
+			window.removeEventListener("pointercancel", handleGlobalPointerUp);
+		};
 	}, [isDrawing, currentLine]);
 
 	const handleMouseLeave = () => {
@@ -2161,7 +2398,6 @@ const Room = () => {
 		if (!stageRef.current) return;
 		setIsSaving(true);
 
-		
 		let hiddenNodes = [];
 		let restoreView = null;
 
@@ -2336,6 +2572,7 @@ const Room = () => {
 		eraseText,
 		onTextDblClick,
 		onTextDblTap,
+		canErase: (evt) => evt.pointerType !== "touch" || !penDetectedRef.current,
 	};
 
 	const itemHandlers = useMemo(
@@ -2348,6 +2585,7 @@ const Room = () => {
 			eraseText: (id) => handlersRef.current.eraseText(id),
 			onTextDblClick: (e, t) => handlersRef.current.onTextDblClick(e, t),
 			onTextDblTap: (e, t) => handlersRef.current.onTextDblTap(e, t),
+			canErase: (evt) => handlersRef.current.canErase(evt),
 		}),
 		[],
 	);
@@ -2355,7 +2593,6 @@ const Room = () => {
 	const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 	const soloSelectedId = selectedIds.length === 1 ? selectedIds[0] : null;
 
-	
 	const viewRect = useMemo(() => {
 		const s = stageConfig.scale;
 		const w = dimensions.width / s;
@@ -2851,13 +3088,14 @@ const Room = () => {
 					x={stageConfig.x}
 					y={stageConfig.y}
 					onWheel={handleWheel}
-					onMouseDown={handleMouseDown}
-					onMousemove={handleMouseMove}
-					onMouseup={handleMouseUp}
+					onPointerDown={handlePointerDown}
+					onPointerMove={handlePointerMove}
+					onPointerUp={handlePointerUp}
+					onPointerCancel={handlePointerUp}
 					onMouseLeave={handleMouseLeave}
-					onTouchStart={handleMouseDown}
-					onTouchMove={handleMouseMove}
-					onTouchEnd={handleMouseUp}
+					onTouchStart={handleTouchStart}
+					onTouchMove={handleTouchMove}
+					onTouchEnd={handleTouchEnd}
 					onContextMenu={handleContextMenu}
 				>
 					<Layer>
