@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, memo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
 	Stage,
@@ -8,6 +8,7 @@ import {
 	Image as KonvaImage,
 	Transformer,
 	Path,
+	Circle,
 	Text as KonvaText,
 } from "react-konva";
 import {
@@ -27,6 +28,16 @@ import {
 } from "firebase/storage";
 import { database, storage } from "../firebase";
 import { useAuth } from "../context/AuthContext";
+import { useRoomCollection } from "../hooks/useRoomCollection";
+import {
+	scalePathData,
+	clipPolyline,
+	worldToLocal,
+	getLineBounds,
+	getImageBounds,
+	boundsIntersect,
+	round2,
+} from "../utils/boardGeometry";
 import "./Room.css";
 import Swal from "sweetalert2";
 
@@ -60,71 +71,288 @@ const SHAPE_PATHS = {
 		"M30 70 L70 70 L100 85 L70 100 L30 100 L0 85 Z M50 0 L30 70 M50 0 L70 70 M50 0 L100 85 M50 0 L70 100 M50 0 L30 100 M50 0 L0 85",
 };
 
+// Polskie nazwy figur (podpowiedzi po najechaniu)
+const SHAPE_LABELS = {
+	square: "Kwadrat",
+	rectangle: "Prostokąt",
+	rhombus: "Romb",
+	trapezoid: "Trapez równoramienny",
+	trapezoidRight: "Trapez prostokątny",
+	triangleRight: "Trójkąt prostokątny",
+	triangleEquilateral: "Trójkąt równoramienny",
+	hexagon: "Sześciokąt",
+	circle: "Okrąg",
+	line: "Odcinek",
+	dashedLine: "Odcinek przerywany",
+	cube: "Sześcian",
+	cuboid: "Prostopadłościan",
+	prismTriangular: "Graniastosłup trójkątny",
+	prismHexagonal: "Graniastosłup sześciokątny",
+	cylinder: "Walec",
+	cone: "Stożek",
+	pyramid: "Ostrosłup czworokątny",
+	pyramidTriangular: "Ostrosłup trójkątny",
+	pyramidHexagonal: "Ostrosłup sześciokątny",
+};
+
+// przerywana linia – odstępy zależą od grubości, żeby wyglądała dobrze przy każdej
+const dashFor = (t) => [Math.max(12, t * 3), Math.max(8, t * 2)];
+
 const TEXT_LINE_HEIGHT = 1.2;
 
-const URLImage = ({
-	id,
-	src,
-	x,
-	y,
-	width,
-	height,
-	scaleX = 1,
-	scaleY = 1,
-	rotation = 0,
-	isDraggable,
-	listening = true,
-	onDragStart,
-	onDragMove,
-	onDragEnd,
-	onTransformEnd,
-	isSelected,
-}) => {
-	const [image, setImage] = useState(null);
+const URLImage = memo(
+	({
+		id,
+		src,
+		x,
+		y,
+		width,
+		height,
+		scaleX = 1,
+		scaleY = 1,
+		rotation = 0,
+		isDraggable,
+		listening = true,
+		onDragStart,
+		onDragMove,
+		onDragEnd,
+		onTransformEnd,
+		isSelected,
+		visible = true,
+	}) => {
+		const [image, setImage] = useState(null);
 
-	useEffect(() => {
-		const img = new window.Image();
-		img.crossOrigin = "Anonymous";
+		useEffect(() => {
+			const img = new window.Image();
+			img.crossOrigin = "Anonymous";
 
-		img.onload = () => setImage(img);
-		img.onerror = () => {
-			const fallbackImg = new window.Image();
-			fallbackImg.onload = () => setImage(fallbackImg);
-			fallbackImg.src = src;
+			img.onload = () => setImage(img);
+			img.onerror = () => {
+				const fallbackImg = new window.Image();
+				fallbackImg.onload = () => setImage(fallbackImg);
+				fallbackImg.src = src;
+			};
+
+			img.src = src;
+		}, [src]);
+
+		return (
+			<KonvaImage
+				id={id}
+				name="board-item"
+				image={image}
+				x={x}
+				y={y}
+				scaleX={scaleX}
+				scaleY={scaleY}
+				rotation={rotation}
+				width={width}
+				height={height}
+				draggable={isDraggable}
+				listening={listening}
+				visible={visible}
+				onDragStart={(e) => onDragStart(e, id)}
+				onDragMove={(e) => onDragMove(e, id)}
+				onDragEnd={(e) => onDragEnd(e, id)}
+				onTransformEnd={(e) => onTransformEnd(e, id)}
+				shadowColor={isSelected ? "#00e5ff" : "transparent"}
+				shadowBlur={isSelected ? 8 : 0}
+				onMouseEnter={(e) => {
+					if (isDraggable)
+						e.target.getStage().container().style.cursor = "move";
+				}}
+				onMouseLeave={(e) => {
+					e.target.getStage().container().style.cursor = "default";
+				}}
+			/>
+		);
+	},
+);
+
+// Pojedyncza kreska / figura. React.memo: element renderuje się ponownie tylko gdy zmieni się
+// on sam (albo tryb narzędzia), a nie przy każdym ruchu kursora, zoomie czy mignięciu karetki.
+const InkItem = memo(
+	({ line, interactive, erasable, glow, visible, handlers }) => {
+		const id = line.id;
+		const thickness = line.thickness || 4;
+		const isShape = line.tool === "shape";
+		const isHighlighter = line.tool === "highlighter";
+		const isLegacyEraser = line.tool === "eraser-pixel";
+		const sx = line.scaleX || 1;
+		const sy = line.scaleY || 1;
+		const isStraight =
+			isShape && (line.shapeType === "line" || line.shapeType === "dashedLine");
+
+		// Skala figury jest "wypalona" w danych ścieżki (węzeł ma skalę 1), więc obrys ma
+		// stałą grubość logiczną i skaluje się z zoomem dokładnie tak jak ołówek.
+		const shapeData = useMemo(() => {
+			if (!isShape || isStraight) return null;
+			return scalePathData(
+				SHAPE_PATHS[line.shapeType] || SHAPE_PATHS.square,
+				sx,
+				sy,
+			);
+		}, [isShape, isStraight, line.shapeType, sx, sy]);
+
+		// stabilne handlery: gdy zmienia się tylko x/y, react-konva nie przepina zdarzeń (off/on)
+		const events = useMemo(
+			() => ({
+				onDragStart: (e) => handlers.onDragStart(e, id),
+				onDragMove: (e) => handlers.onDragMove(e, id),
+				onDragEnd: (e) => handlers.onDragEnd(e, id),
+				onTransformEnd: (e) => handlers.onTransformEnd(e, id),
+				onMouseDown: (e) => {
+					if (erasable) {
+						e.cancelBubble = true;
+						handlers.eraseLine(id);
+					}
+				},
+				onMouseEnter: (e) => {
+					if (interactive)
+						e.target.getStage().container().style.cursor = "move";
+					if (erasable && e.evt.buttons === 1) handlers.eraseLine(id);
+				},
+				onMouseLeave: (e) => {
+					if (interactive)
+						e.target.getStage().container().style.cursor = "default";
+				},
+			}),
+			[handlers, id, interactive, erasable],
+		);
+
+		if (!line.tool) return null;
+
+		const strokeWidth = isHighlighter ? thickness * 4 : thickness;
+
+		const common = {
+			id,
+			// stare "gumki pikselowe" (destination-out) nie są obiektami – nie da się ich chwycić
+			name: isLegacyEraser ? "legacy-eraser" : "board-item",
+			x: line.x || 0,
+			y: line.y || 0,
+			rotation: line.rotation || 0,
+			stroke: line.color,
+			strokeWidth,
+			opacity: isHighlighter ? 0.4 : 1,
+			perfectDrawEnabled: false,
+			shadowForStrokeEnabled: false,
+			visible,
+			draggable: !isLegacyEraser && interactive,
+			listening: !isLegacyEraser && (interactive || erasable),
+			...events,
+			shadowColor: glow ? "#00e5ff" : "transparent",
+			shadowBlur: glow ? 6 : 0,
 		};
 
-		img.src = src;
-	}, [src]);
+		if (isShape) {
+			if (isStraight) {
+				const dashed = line.shapeType === "dashedLine";
+				return (
+					<Line
+						{...common}
+						points={[0, 0, (line.width || 0) * sx, (line.height || 0) * sy]}
+						dash={dashed ? dashFor(thickness) : undefined}
+						lineCap={dashed ? "butt" : "round"}
+						hitStrokeWidth={Math.max(thickness, 14)}
+					/>
+				);
+			}
+			return (
+				<Path
+					{...common}
+					data={shapeData}
+					lineCap="round"
+					lineJoin="round"
+					hitStrokeWidth={Math.max(thickness, 14)}
+				/>
+			);
+		}
 
-	return (
-		<KonvaImage
-			id={id}
-			name="board-item"
-			image={image}
-			x={x}
-			y={y}
-			scaleX={scaleX}
-			scaleY={scaleY}
-			rotation={rotation}
-			width={width}
-			height={height}
-			draggable={isDraggable}
-			listening={listening}
-			onDragStart={(e) => onDragStart(e, id)}
-			onDragMove={(e) => onDragMove(e, id)}
-			onDragEnd={(e) => onDragEnd(e, id)}
-			onTransformEnd={(e) => onTransformEnd(e, id)}
-			shadowColor={isSelected ? "#00e5ff" : "transparent"}
-			shadowBlur={isSelected ? 8 : 0}
-			onMouseEnter={(e) => {
-				if (isDraggable) e.target.getStage().container().style.cursor = "move";
-			}}
-			onMouseLeave={(e) => {
-				e.target.getStage().container().style.cursor = "default";
-			}}
-		/>
-	);
-};
+		return (
+			<Line
+				{...common}
+				scaleX={sx}
+				scaleY={sy}
+				points={line.points || []}
+				tension={0.5}
+				lineCap="round"
+				lineJoin="round"
+				hitStrokeWidth={Math.max(strokeWidth, 15)}
+				globalCompositeOperation={
+					isLegacyEraser ? "destination-out" : "source-over"
+				}
+			/>
+		);
+	},
+);
+
+const BoardText = memo(
+	({ t, editing, fallbackColor, tool, glow, handlers }) => {
+		const text = editing ? editing.text : t.text;
+		const fill = editing ? editing.color : t.color || fallbackColor;
+		const fontSize = editing ? editing.fontSize : t.fontSize || 22;
+		const width = editing ? editing.width : t.width || undefined;
+
+		return (
+			<KonvaText
+				id={t.id}
+				name="board-item"
+				text={text}
+				x={t.x || 0}
+				y={t.y || 0}
+				width={width}
+				wrap="word"
+				lineHeight={TEXT_LINE_HEIGHT}
+				fontSize={fontSize}
+				fontFamily="system-ui, -apple-system, sans-serif"
+				fontStyle="bold"
+				fill={fill}
+				scaleX={t.scaleX || 1}
+				scaleY={t.scaleY || 1}
+				rotation={t.rotation || 0}
+				draggable={tool === "select" && !editing}
+				listening={
+					tool === "select" || tool === "text" || tool === "eraser-object"
+				}
+				onDragStart={(e) => handlers.onDragStart(e, t.id)}
+				onDragMove={(e) => handlers.onDragMove(e, t.id)}
+				onDragEnd={(e) => handlers.onDragEnd(e, t.id)}
+				onTransform={(e) => {
+					const node = e.target;
+					const scaleX = node.scaleX();
+					node.setAttrs({
+						width: Math.max(30, (node.width() || 100) * scaleX),
+						scaleX: 1,
+						scaleY: 1,
+					});
+				}}
+				onTransformEnd={(e) => handlers.onTransformEnd(e, t.id)}
+				onDblClick={(e) => handlers.onTextDblClick(e, t)}
+				onDblTap={(e) => handlers.onTextDblTap(e, t)}
+				shadowColor={glow ? "#00e5ff" : "transparent"}
+				shadowBlur={glow ? 6 : 0}
+				onMouseEnter={(e) => {
+					if (tool === "select")
+						e.target.getStage().container().style.cursor = "move";
+					if (tool === "text")
+						e.target.getStage().container().style.cursor = "text";
+					if (tool === "eraser-object" && e.evt.buttons === 1)
+						handlers.eraseText(t.id);
+				}}
+				onMouseLeave={(e) => {
+					if (tool === "select")
+						e.target.getStage().container().style.cursor = "default";
+				}}
+				onMouseDown={(e) => {
+					if (tool === "eraser-object") {
+						e.cancelBubble = true;
+						handlers.eraseText(t.id);
+					}
+				}}
+			/>
+		);
+	},
+);
 
 const Room = () => {
 	const { roomId } = useParams();
@@ -138,9 +366,22 @@ const Room = () => {
 	const hiddenInputRef = useRef(null);
 	const measureCanvasRef = useRef(null);
 
-	const [lines, setLines] = useState([]);
-	const [images, setImages] = useState([]);
-	const [texts, setTexts] = useState([]);
+	// child_added / child_changed / child_removed zamiast onValue na całym węźle
+	const [lines, linesMapRef] = useRoomCollection(
+		roomId,
+		"lines",
+		!!currentUser,
+	);
+	const [images, imagesMapRef] = useRoomCollection(
+		roomId,
+		"images",
+		!!currentUser,
+	);
+	const [texts, textsMapRef] = useRoomCollection(
+		roomId,
+		"texts",
+		!!currentUser,
+	);
 	const [currentLine, setCurrentLine] = useState(null);
 	const [isDrawing, setIsDrawing] = useState(false);
 	const [isPanning, setIsPanning] = useState(false);
@@ -197,6 +438,14 @@ const Room = () => {
 	const velocity = useRef({ x: 0, y: 0, time: 0 });
 	const lastPanPosition = useRef({ x: 0, y: 0, time: 0 });
 	const animationRef = useRef(null);
+
+	// gumka wektorowa
+	const eraseSessionRef = useRef(null);
+	const eraseRafRef = useRef(0);
+	const eraseUndoRef = useRef([]);
+	const eraserRingRef = useRef(null);
+	const currentLineRef = useRef(null);
+	const handlersRef = useRef(null);
 
 	const colors = [
 		"#ffffff",
@@ -414,10 +663,11 @@ const Room = () => {
 		if (selectedIds.length > 0) {
 			const updates = {};
 			selectedIds.forEach((id) => {
-				if (linesRef.current.some((l) => l.id === id)) {
+				const kind = getKind(id);
+				if (kind === "line") {
 					updates[`lines/${id}/color`] = newColor;
 				}
-				if (textsRef.current.some((t) => t.id === id)) {
+				if (kind === "text") {
 					updates[`texts/${id}/color`] = newColor;
 				}
 			});
@@ -439,10 +689,11 @@ const Room = () => {
 		if (selectedIds.length > 0) {
 			const updates = {};
 			selectedIds.forEach((id) => {
-				if (linesRef.current.some((l) => l.id === id)) {
+				const kind = getKind(id);
+				if (kind === "line") {
 					updates[`lines/${id}/thickness`] = newThick;
 				}
-				if (textsRef.current.some((t) => t.id === id)) {
+				if (kind === "text") {
 					updates[`texts/${id}/fontSize`] = Math.max(16, newThick * 4);
 				}
 			});
@@ -476,6 +727,16 @@ const Room = () => {
 	const linesRef = useRef(lines);
 	const imagesRef = useRef(images);
 	const textsRef = useRef(texts);
+
+	// rodzaj obiektu po id – O(1) zamiast przeszukiwania tablic
+	const getKind = (id) =>
+		linesMapRef.current.has(id)
+			? "line"
+			: imagesMapRef.current.has(id)
+				? "image"
+				: textsMapRef.current.has(id)
+					? "text"
+					: null;
 	const stageConfigRef = useRef(stageConfig);
 
 	useEffect(() => {
@@ -532,15 +793,34 @@ const Room = () => {
 	}, [tool]);
 
 	useEffect(() => {
-		if (tool === "select" && transformerRef.current && !editingTextInfo) {
-			const stage = stageRef.current;
-			const nodes = selectedIds
-				.map((id) => stage.findOne("#" + id))
-				.filter(Boolean);
-			transformerRef.current.nodes(nodes);
-			transformerRef.current.getLayer().batchDraw();
-		} else if (transformerRef.current) {
-			transformerRef.current.nodes([]);
+		if (tool !== "eraser-pixel") updateEraserRing(null);
+	}, [tool]);
+
+	// po wyczyszczeniu tablicy stare operacje gumki nie mają już czego przywracać
+	useEffect(() => {
+		if (lines.length === 0) eraseUndoRef.current = [];
+	}, [lines.length]);
+
+	useEffect(() => {
+		const tr = transformerRef.current;
+		const stage = stageRef.current;
+		if (!tr || !stage) return;
+
+		// jedno przejście po drzewie zamiast findOne("#id") dla każdego zaznaczonego (M×N)
+		let nodes = [];
+		if (tool === "select" && !editingTextInfo && selectedIds.length > 0) {
+			const wanted = new Set(selectedIds);
+			nodes = stage.find(".board-item").filter((n) => wanted.has(n.id()));
+		}
+
+		// te same węzły = nie przeliczaj ramki transformera (drogie przy setkach obiektów)
+		const current = tr.nodes();
+		const same =
+			current.length === nodes.length &&
+			current.every((n, i) => n === nodes[i]);
+		if (!same) {
+			tr.nodes(nodes);
+			tr.getLayer()?.batchDraw();
 		}
 	}, [selectedIds, tool, lines, images, texts, editingTextInfo]);
 
@@ -587,15 +867,10 @@ const Room = () => {
 
 	const handleCopy = () => {
 		if (selectedIds.length === 0) return;
-		const copiedLines = linesRef.current.filter((l) =>
-			selectedIds.includes(l.id),
-		);
-		const copiedImages = imagesRef.current.filter((i) =>
-			selectedIds.includes(i.id),
-		);
-		const copiedTexts = textsRef.current.filter((t) =>
-			selectedIds.includes(t.id),
-		);
+		const copySet = new Set(selectedIds);
+		const copiedLines = linesRef.current.filter((l) => copySet.has(l.id));
+		const copiedImages = imagesRef.current.filter((i) => copySet.has(i.id));
+		const copiedTexts = textsRef.current.filter((t) => copySet.has(t.id));
 
 		let minX = Infinity,
 			minY = Infinity,
@@ -604,9 +879,9 @@ const Room = () => {
 
 		if (stageRef.current) {
 			const stage = stageRef.current;
-			selectedIds.forEach((id) => {
-				const node = stage.findOne("#" + id);
-				if (node) {
+			const wantedIds = new Set(selectedIds);
+			stage.find(".board-item").forEach((node) => {
+				if (wantedIds.has(node.id())) {
 					const rect = node.getClientRect();
 					const config = stageConfigRef.current;
 
@@ -669,6 +944,7 @@ const Room = () => {
 		const dy = logicalY - center.y;
 		const newSelectedIds = [];
 		const batchTimestamp = Date.now();
+		const pasteUpdates = {};
 
 		cLines.forEach((l) => {
 			const newLine = {
@@ -679,8 +955,9 @@ const Room = () => {
 				y: (l.y || 0) + dy,
 			};
 			delete newLine.id;
-			const newRef = push(dbRef(database, `rooms/${roomId}/lines`), newLine);
-			newSelectedIds.push(newRef.key);
+			const newKey = push(dbRef(database, `rooms/${roomId}/lines`)).key;
+			pasteUpdates[`lines/${newKey}`] = newLine;
+			newSelectedIds.push(newKey);
 		});
 
 		cImages.forEach((img) => {
@@ -692,8 +969,9 @@ const Room = () => {
 				y: img.y + dy,
 			};
 			delete newImg.id;
-			const newRef = push(dbRef(database, `rooms/${roomId}/images`), newImg);
-			newSelectedIds.push(newRef.key);
+			const newKey = push(dbRef(database, `rooms/${roomId}/images`)).key;
+			pasteUpdates[`images/${newKey}`] = newImg;
+			newSelectedIds.push(newKey);
 		});
 
 		cTexts.forEach((txt) => {
@@ -705,9 +983,15 @@ const Room = () => {
 				y: (txt.y || 0) + dy,
 			};
 			delete newTxt.id;
-			const newRef = push(dbRef(database, `rooms/${roomId}/texts`), newTxt);
-			newSelectedIds.push(newRef.key);
+			const newKey = push(dbRef(database, `rooms/${roomId}/texts`)).key;
+			pasteUpdates[`texts/${newKey}`] = newTxt;
+			newSelectedIds.push(newKey);
 		});
+
+		// jedno zapytanie zamiast setek osobnych push()
+		if (Object.keys(pasteUpdates).length > 0) {
+			update(dbRef(database, `rooms/${roomId}`), pasteUpdates).catch(() => {});
+		}
 
 		setSelectedIds(newSelectedIds);
 		setContextMenu(null);
@@ -742,6 +1026,29 @@ const Room = () => {
 					].filter((item) => item.timestamp);
 
 					allMyItems.sort((a, b) => b.timestamp - a.timestamp);
+
+					// cofnięcie gumki: przywróć oryginalne linie i usuń powstałe kawałki
+					const lastErase =
+						eraseUndoRef.current[eraseUndoRef.current.length - 1];
+					if (
+						lastErase &&
+						(allMyItems.length === 0 || lastErase.ts >= allMyItems[0].timestamp)
+					) {
+						eraseUndoRef.current.pop();
+						const undoUpdates = {};
+						lastErase.created.forEach((createdId) => {
+							undoUpdates[`lines/${createdId}`] = null;
+						});
+						lastErase.before.forEach((original, originalId) => {
+							const restored = { ...original };
+							delete restored.id;
+							undoUpdates[`lines/${originalId}`] = restored;
+						});
+						update(dbRef(database, `rooms/${roomId}`), undoUpdates).catch(
+							() => {},
+						);
+						return;
+					}
 
 					if (allMyItems.length > 0) {
 						const targetTimestamp = allMyItems[0].timestamp;
@@ -875,36 +1182,6 @@ const Room = () => {
 	useEffect(() => {
 		if (!currentUser) return;
 
-		const linesDbRef = dbRef(database, `rooms/${roomId}/lines`);
-		const unsubscribeLines = onValue(linesDbRef, (snapshot) => {
-			const data = snapshot.val();
-			if (data) {
-				setLines(Object.keys(data).map((key) => ({ id: key, ...data[key] })));
-			} else {
-				setLines([]);
-			}
-		});
-
-		const imagesDbRef = dbRef(database, `rooms/${roomId}/images`);
-		const unsubscribeImages = onValue(imagesDbRef, (snapshot) => {
-			const data = snapshot.val();
-			if (data) {
-				setImages(Object.keys(data).map((key) => ({ id: key, ...data[key] })));
-			} else {
-				setImages([]);
-			}
-		});
-
-		const textsDbRef = dbRef(database, `rooms/${roomId}/texts`);
-		const unsubscribeTexts = onValue(textsDbRef, (snapshot) => {
-			const data = snapshot.val();
-			if (data) {
-				setTexts(Object.keys(data).map((key) => ({ id: key, ...data[key] })));
-			} else {
-				setTexts([]);
-			}
-		});
-
 		const cursorsDbRef = dbRef(database, `rooms/${roomId}/cursors`);
 		const unsubscribeCursors = onValue(cursorsDbRef, (snapshot) => {
 			setCursors(snapshot.val() || {});
@@ -922,9 +1199,6 @@ const Room = () => {
 		onDisconnect(myCursorRef).remove();
 
 		return () => {
-			unsubscribeLines();
-			unsubscribeImages();
-			unsubscribeTexts();
 			unsubscribeCursors();
 			unsubscribeSession();
 			remove(myCursorRef).catch(() => {});
@@ -965,6 +1239,171 @@ const Room = () => {
 		});
 	};
 
+	
+	const updateCurrentLine = (updater) => {
+		const prev = currentLineRef.current;
+		const next = typeof updater === "function" ? updater(prev) : updater;
+		if (next === prev) return;
+		currentLineRef.current = next;
+		setCurrentLine(next);
+	};
+
+	const getEraserRadius = () =>
+		(6 + thickness * 1.2) / stageConfigRef.current.scale;
+
+	const updateEraserRing = (pos) => {
+		const ring = eraserRingRef.current;
+		if (!ring) return;
+		if (!pos) {
+			if (ring.visible()) {
+				ring.visible(false);
+				ring.getLayer()?.batchDraw();
+			}
+			return;
+		}
+		ring.position({ x: pos.x, y: pos.y });
+		ring.radius(getEraserRadius());
+		ring.strokeWidth(1.5 / stageConfigRef.current.scale);
+		if (!ring.visible()) ring.visible(true);
+		ring.getLayer()?.batchDraw();
+	};
+
+	const applyErase = (session, circles) => {
+		if (circles.length === 0) return;
+
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		let maxY = -Infinity;
+		circles.forEach((c) => {
+			if (c.x - c.r < minX) minX = c.x - c.r;
+			if (c.y - c.r < minY) minY = c.y - c.r;
+			if (c.x + c.r > maxX) maxX = c.x + c.r;
+			if (c.y + c.r > maxY) maxY = c.y + c.r;
+		});
+
+		const updates = {};
+		const linesPath = dbRef(database, `rooms/${roomId}/lines`);
+
+		linesMapRef.current.forEach((line, id) => {
+			if (line.tool === "shape" || line.tool === "eraser-pixel") return;
+			if (!line.points || line.points.length < 2) return;
+
+			const b = getLineBounds(line);
+			if (b.x2 < minX || b.x1 > maxX || b.y2 < minY || b.y1 > maxY) return;
+
+			const avgScale =
+				(Math.abs(line.scaleX || 1) + Math.abs(line.scaleY || 1)) / 2 || 1;
+			const t = line.thickness || 4;
+			const strokeW = line.tool === "highlighter" ? t * 4 : t;
+
+			// kółka gumki w układzie lokalnym linii; promień powiększony o pół grubości kreski,
+			// żeby gumka zmazywała wszystko, czego wizualnie dotyka
+			const local = circles.map((c) => {
+				const p = worldToLocal(line, c.x, c.y);
+				return { x: p.x, y: p.y, r: c.r / avgScale + strokeW / 2 };
+			});
+
+			const result = clipPolyline(line.points, local, strokeW * 0.5);
+			if (!result) return;
+
+			if (!session.created.has(id) && !session.before.has(id)) {
+				session.before.set(id, line);
+			}
+
+			const pieces = result.pieces.map((p) => p.map(round2));
+
+			if (pieces.length === 0) {
+				updates[`lines/${id}`] = null;
+				session.created.delete(id);
+				return;
+			}
+
+			updates[`lines/${id}/points`] = pieces[0];
+
+			if (pieces.length > 1) {
+				const base = { ...line };
+				delete base.id;
+				for (let i = 1; i < pieces.length; i++) {
+					const newKey = push(linesPath).key;
+					updates[`lines/${newKey}`] = { ...base, points: pieces[i] };
+					session.created.add(newKey);
+				}
+			}
+		});
+
+		if (Object.keys(updates).length > 0) {
+			update(dbRef(database, `rooms/${roomId}`), updates).catch(() => {});
+		}
+	};
+
+	const queueErase = (pos) => {
+		const s = eraseSessionRef.current;
+		if (!s) return;
+
+		const r = getEraserRadius();
+		const dx = pos.x - s.last.x;
+		const dy = pos.y - s.last.y;
+		const steps = Math.max(
+			1,
+			Math.ceil(Math.hypot(dx, dy) / Math.max(r * 0.5, 0.5)),
+		);
+		for (let i = 1; i <= steps; i++) {
+			s.pending.push({
+				x: s.last.x + (dx * i) / steps,
+				y: s.last.y + (dy * i) / steps,
+				r,
+			});
+		}
+		s.last = pos;
+
+		if (!eraseRafRef.current) {
+			eraseRafRef.current = requestAnimationFrame(() => {
+				eraseRafRef.current = 0;
+				const cur = eraseSessionRef.current;
+				if (cur && cur.pending.length > 0) {
+					const batch = cur.pending;
+					cur.pending = [];
+					applyErase(cur, batch);
+				}
+			});
+		}
+	};
+
+	const beginErase = (pos) => {
+		eraseSessionRef.current = {
+			before: new Map(),
+			created: new Set(),
+			pending: [],
+			last: pos,
+		};
+		queueErase(pos);
+	};
+
+	const finishErase = () => {
+		const s = eraseSessionRef.current;
+		if (!s) return;
+		eraseSessionRef.current = null;
+
+		if (eraseRafRef.current) {
+			cancelAnimationFrame(eraseRafRef.current);
+			eraseRafRef.current = 0;
+		}
+		if (s.pending.length > 0) {
+			const batch = s.pending;
+			s.pending = [];
+			applyErase(s, batch);
+		}
+		if (s.before.size > 0 || s.created.size > 0) {
+			eraseUndoRef.current.push({
+				ts: Date.now(),
+				before: s.before,
+				created: s.created,
+			});
+			if (eraseUndoRef.current.length > 30) eraseUndoRef.current.shift();
+		}
+	};
+
 	const handleDragStart = (e, id) => {
 		if (contextMenu) setContextMenu(null);
 		let activeIds = selectedIds;
@@ -977,14 +1416,11 @@ const Room = () => {
 			transformerRef.current.nodes([]);
 		}
 
-		const layer = transformerRef.current
-			? transformerRef.current.getLayer()
-			: stageRef.current.getLayers()[1];
 		const selectedSet = new Set(activeIds);
 		const cached = [];
 
-		if (layer) {
-			layer.getChildren().forEach((node) => {
+		if (stageRef.current) {
+			stageRef.current.find(".board-item").forEach((node) => {
 				const nodeId = node.id();
 				if (nodeId && selectedSet.has(nodeId)) {
 					cached.push({
@@ -1026,9 +1462,10 @@ const Room = () => {
 			const node = item.node;
 			restoredNodes.push(node);
 
-			const isLine = linesRef.current.some((l) => l.id === selId);
-			const isImg = imagesRef.current.some((i) => i.id === selId);
-			const isText = textsRef.current.some((t) => t.id === selId);
+			const kind = getKind(selId);
+			const isLine = kind === "line";
+			const isImg = kind === "image";
+			const isText = kind === "text";
 
 			if (isLine) {
 				updates[`lines/${selId}/x`] = node.x();
@@ -1061,15 +1498,27 @@ const Room = () => {
 	const handleTransformEnd = (e, id) => {
 		const node = e.target;
 		const updates = {};
-		const isLine = linesRef.current.some((l) => l.id === id);
-		const isImg = imagesRef.current.some((i) => i.id === id);
-		const isText = textsRef.current.some((t) => t.id === id);
+		const kind = getKind(id);
+		const isLine = kind === "line";
+		const isImg = kind === "image";
+		const isText = kind === "text";
 
 		if (isLine) {
+			const lineData = linesMapRef.current.get(id);
+			let nextScaleX = node.scaleX();
+			let nextScaleY = node.scaleY();
+
+			if (lineData && lineData.tool === "shape") {
+				nextScaleX = (lineData.scaleX || 1) * nextScaleX;
+				nextScaleY = (lineData.scaleY || 1) * nextScaleY;
+				node.scaleX(1);
+				node.scaleY(1);
+			}
+
 			updates[`lines/${id}/x`] = node.x();
 			updates[`lines/${id}/y`] = node.y();
-			updates[`lines/${id}/scaleX`] = node.scaleX();
-			updates[`lines/${id}/scaleY`] = node.scaleY();
+			updates[`lines/${id}/scaleX`] = nextScaleX;
+			updates[`lines/${id}/scaleY`] = nextScaleY;
 			updates[`lines/${id}/rotation`] = node.rotation();
 		} else if (isImg) {
 			updates[`images/${id}/x`] = node.x();
@@ -1241,6 +1690,12 @@ const Room = () => {
 
 		if (tool === "eraser-object") return;
 
+		if (tool === "eraser-pixel") {
+			beginErase(pos);
+			setIsDrawing(true);
+			return;
+		}
+
 		if (!sessionCreatedAt) {
 			const now = new Date().toISOString();
 			set(dbRef(database, `rooms/${roomId}/sessionInfo/createdAt`), now);
@@ -1250,7 +1705,7 @@ const Room = () => {
 		setIsDrawing(true);
 
 		if (tool === "shape") {
-			setCurrentLine({
+			updateCurrentLine({
 				tool: "shape",
 				shapeType: shapeType,
 				color: color,
@@ -1266,7 +1721,7 @@ const Room = () => {
 			return;
 		}
 
-		setCurrentLine({
+		updateCurrentLine({
 			tool,
 			color,
 			thickness,
@@ -1290,6 +1745,14 @@ const Room = () => {
 				name: myNameRef.current,
 			}).catch(() => {});
 			lastCursorUpdate.current = now;
+		}
+
+		if (tool === "eraser-pixel" && !isPanning) {
+			updateEraserRing(logicalPos);
+			if (eraseSessionRef.current) {
+				queueErase(logicalPos);
+				return;
+			}
 		}
 
 		if (
@@ -1370,22 +1833,22 @@ const Room = () => {
 			tool === "eraser-object" ||
 			tool === "select" ||
 			tool === "text" ||
-			!currentLine
+			!currentLineRef.current
 		)
 			return;
 
-		if (currentLine.tool === "shape") {
+		if (currentLineRef.current.tool === "shape") {
 			if (
-				currentLine.shapeType === "line" ||
-				currentLine.shapeType === "dashedLine"
+				currentLineRef.current.shapeType === "line" ||
+				currentLineRef.current.shapeType === "dashedLine"
 			) {
-				setCurrentLine((prev) => ({
+				updateCurrentLine((prev) => ({
 					...prev,
 					width: logicalPos.x - prev.startX,
 					height: logicalPos.y - prev.startY,
 				}));
 			} else {
-				setCurrentLine((prev) => ({
+				updateCurrentLine((prev) => ({
 					...prev,
 					x: Math.min(prev.startX, logicalPos.x),
 					y: Math.min(prev.startY, logicalPos.y),
@@ -1396,7 +1859,7 @@ const Room = () => {
 			return;
 		}
 
-		setCurrentLine((prev) => {
+		updateCurrentLine((prev) => {
 			const pts = prev.points;
 			if (pts.length >= 2) {
 				const lastX = pts[pts.length - 2];
@@ -1516,9 +1979,21 @@ const Room = () => {
 
 		setIsDrawing(false);
 
-		if (currentLine && currentLine.tool === "shape") {
+		if (eraseSessionRef.current) {
+			finishErase();
+			return;
+		}
+
+		const finishedLine = currentLineRef.current;
+		currentLineRef.current = null;
+		if (!finishedLine) {
+			setCurrentLine(null);
+			return;
+		}
+
+		if (finishedLine && finishedLine.tool === "shape") {
 			let finalShape = {
-				...currentLine,
+				...finishedLine,
 				uid: currentUser.uid,
 				timestamp: Date.now(),
 				rotation: 0,
@@ -1536,8 +2011,8 @@ const Room = () => {
 				finalShape.scaleY = 1;
 			} else {
 				if (Math.abs(finalShape.width) < 5 && Math.abs(finalShape.height) < 5) {
-					finalShape.x = currentLine.startX - 50;
-					finalShape.y = currentLine.startY - 50;
+					finalShape.x = finishedLine.startX - 50;
+					finalShape.y = finishedLine.startY - 50;
 					finalShape.scaleX = 1;
 					finalShape.scaleY = 1;
 				} else {
@@ -1559,10 +2034,10 @@ const Room = () => {
 			return;
 		}
 
-		if (currentLine) {
+		if (finishedLine) {
 			const linesDbRef = dbRef(database, `rooms/${roomId}/lines`);
 			push(linesDbRef, {
-				...currentLine,
+				...finishedLine,
 				uid: currentUser.uid,
 				timestamp: Date.now(),
 				scaleX: 1,
@@ -1584,6 +2059,7 @@ const Room = () => {
 	}, [isDrawing, currentLine]);
 
 	const handleMouseLeave = () => {
+		updateEraserRing(null);
 		if (currentUser) {
 			const myCursorRef = dbRef(
 				database,
@@ -1630,19 +2106,16 @@ const Room = () => {
 	};
 
 	const handleDeleteSelected = () => {
+		const updates = {};
 		selectedIds.forEach((id) => {
-			const isLine = linesRef.current.some((l) => l.id === id);
-			const isImg = imagesRef.current.some((i) => i.id === id);
-			const isText = textsRef.current.some((t) => t.id === id);
-
-			if (isLine) {
-				remove(dbRef(database, `rooms/${roomId}/lines/${id}`));
-			} else if (isImg) {
-				remove(dbRef(database, `rooms/${roomId}/images/${id}`));
-			} else if (isText) {
-				remove(dbRef(database, `rooms/${roomId}/texts/${id}`));
-			}
+			const kind = getKind(id);
+			if (kind === "line") updates[`lines/${id}`] = null;
+			else if (kind === "image") updates[`images/${id}`] = null;
+			else if (kind === "text") updates[`texts/${id}`] = null;
 		});
+		if (Object.keys(updates).length > 0) {
+			update(dbRef(database, `rooms/${roomId}`), updates).catch(() => {});
+		}
 		setSelectedIds([]);
 		setContextMenu(null);
 	};
@@ -1667,6 +2140,7 @@ const Room = () => {
 			cancelButtonText: "Anuluj",
 		}).then((result) => {
 			if (result.isConfirmed) {
+				eraseUndoRef.current = [];
 				remove(dbRef(database, `rooms/${roomId}/lines`));
 				remove(dbRef(database, `rooms/${roomId}/images`));
 				remove(dbRef(database, `rooms/${roomId}/texts`));
@@ -1687,6 +2161,10 @@ const Room = () => {
 		if (!stageRef.current) return;
 		setIsSaving(true);
 
+		
+		let hiddenNodes = [];
+		let restoreView = null;
+
 		try {
 			const stage = stageRef.current;
 			const bgRect = bgRectRef.current;
@@ -1696,6 +2174,11 @@ const Room = () => {
 			const oldX = stage.x();
 			const oldY = stage.y();
 			const oldBgAttrs = { ...bgRect.attrs };
+			restoreView = () => {
+				stage.scale({ x: oldScaleX, y: oldScaleY });
+				stage.position({ x: oldX, y: oldY });
+				bgRect.setAttrs(oldBgAttrs);
+			};
 
 			stage.scale({ x: 1, y: 1 });
 			stage.position({ x: 0, y: 0 });
@@ -1707,6 +2190,10 @@ const Room = () => {
 				maxY = -Infinity;
 
 			const items = stage.find(".board-item");
+			hiddenNodes = [...items, ...stage.find(".legacy-eraser")].filter(
+				(n) => !n.visible(),
+			);
+			hiddenNodes.forEach((n) => n.visible(true));
 
 			items.forEach((item) => {
 				const rect = item.getClientRect({ skipTransform: false });
@@ -1752,6 +2239,8 @@ const Room = () => {
 				pixelRatio: 2,
 			});
 
+			hiddenNodes.forEach((n) => n.visible(false));
+			hiddenNodes = [];
 			stage.scale({ x: oldScaleX, y: oldScaleY });
 			stage.position({ x: oldX, y: oldY });
 			bgRect.setAttrs(oldBgAttrs);
@@ -1791,9 +2280,95 @@ const Room = () => {
 				timer: 5000,
 			});
 		} finally {
+			hiddenNodes.forEach((n) => n.visible(false));
+			if (restoreView) restoreView();
+			stageRef.current?.batchDraw();
 			setIsSaving(false);
 		}
 	};
+
+	const onTextDblClick = (e, t) => {
+		e.cancelBubble = true;
+		const pos = getLogicalPosition(e.target.getStage());
+		const idx = getCharIndexAtPoint(
+			t.text || "",
+			t.width || 240,
+			t.fontSize || 22,
+			pos.x - (t.x || 0),
+			pos.y - (t.y || 0),
+		);
+		startEditingText(
+			{
+				id: t.id,
+				x: t.x || 0,
+				y: t.y || 0,
+				width: t.width || 240,
+				text: t.text || "",
+				color: t.color || color,
+				fontSize: t.fontSize || 22,
+			},
+			idx,
+		);
+	};
+
+	const onTextDblTap = (e, t) => {
+		if (e) e.cancelBubble = true;
+		startEditingText(
+			{
+				id: t.id,
+				x: t.x || 0,
+				y: t.y || 0,
+				width: t.width || 240,
+				text: t.text || "",
+				color: t.color || color,
+				fontSize: t.fontSize || 22,
+			},
+			(t.text || "").length,
+		);
+	};
+
+	handlersRef.current = {
+		handleDragStart,
+		handleDragMove,
+		handleDragEnd,
+		handleTransformEnd,
+		eraseLine,
+		eraseText,
+		onTextDblClick,
+		onTextDblTap,
+	};
+
+	const itemHandlers = useMemo(
+		() => ({
+			onDragStart: (e, id) => handlersRef.current.handleDragStart(e, id),
+			onDragMove: (e, id) => handlersRef.current.handleDragMove(e, id),
+			onDragEnd: (e, id) => handlersRef.current.handleDragEnd(e, id),
+			onTransformEnd: (e, id) => handlersRef.current.handleTransformEnd(e, id),
+			eraseLine: (id) => handlersRef.current.eraseLine(id),
+			eraseText: (id) => handlersRef.current.eraseText(id),
+			onTextDblClick: (e, t) => handlersRef.current.onTextDblClick(e, t),
+			onTextDblTap: (e, t) => handlersRef.current.onTextDblTap(e, t),
+		}),
+		[],
+	);
+
+	const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+	const soloSelectedId = selectedIds.length === 1 ? selectedIds[0] : null;
+
+	
+	const viewRect = useMemo(() => {
+		const s = stageConfig.scale;
+		const w = dimensions.width / s;
+		const h = dimensions.height / s;
+		const left = -stageConfig.x / s;
+		const top = -stageConfig.y / s;
+		return {
+			x1: left - w * 0.25,
+			y1: top - h * 0.25,
+			x2: left + w * 1.25,
+			y2: top + h * 1.25,
+		};
+	}, [stageConfig, dimensions]);
 
 	return (
 		<div
@@ -2091,7 +2666,9 @@ const Room = () => {
 									setShapeType(key);
 									setTool("shape");
 								}}
-								title={key}
+								title={SHAPE_LABELS[key] || key}
+								aria-label={SHAPE_LABELS[key] || key}
+								data-label={SHAPE_LABELS[key] || key}
 							>
 								<svg
 									width="32"
@@ -2299,7 +2876,12 @@ const Room = () => {
 						/>
 					</Layer>
 
-					<Layer>
+					{/* WARSTWA 1: obrazy i teksty (gumka ich nie rusza) */}
+					<Layer
+						listening={
+							tool === "select" || tool === "text" || tool === "eraser-object"
+						}
+					>
 						{placeholders.flatMap((p) => [
 							<Rect
 								key={`${p.id}_bg`}
@@ -2355,134 +2937,33 @@ const Room = () => {
 								height={img.height}
 								isDraggable={tool === "select"}
 								listening={tool === "select"}
-								onDragStart={handleDragStart}
-								onDragMove={handleDragMove}
-								onDragEnd={handleDragEnd}
-								onTransformEnd={handleTransformEnd}
-								isSelected={selectedIds.includes(img.id)}
+								onDragStart={itemHandlers.onDragStart}
+								onDragMove={itemHandlers.onDragMove}
+								onDragEnd={itemHandlers.onDragEnd}
+								onTransformEnd={itemHandlers.onTransformEnd}
+								isSelected={selectedSet.has(img.id)}
+								visible={
+									selectedSet.has(img.id) ||
+									boundsIntersect(getImageBounds(img), viewRect)
+								}
 							/>
 						))}
 
-						{texts.map((t) => {
-							const isBeingEdited =
-								editingTextInfo && editingTextInfo.id === t.id;
-							const displayText = isBeingEdited ? editingTextInfo.text : t.text;
-							const displayColor = isBeingEdited
-								? editingTextInfo.color
-								: t.color || color;
-							const displayFontSize = isBeingEdited
-								? editingTextInfo.fontSize
-								: t.fontSize || 22;
-							const displayWidth = isBeingEdited
-								? editingTextInfo.width
-								: t.width || undefined;
-
-							return (
-								<KonvaText
-									key={t.id}
-									id={t.id}
-									name="board-item"
-									text={displayText}
-									x={t.x || 0}
-									y={t.y || 0}
-									width={displayWidth}
-									wrap="word"
-									lineHeight={TEXT_LINE_HEIGHT}
-									fontSize={displayFontSize}
-									fontFamily="system-ui, -apple-system, sans-serif"
-									fontStyle="bold"
-									fill={displayColor}
-									scaleX={t.scaleX || 1}
-									scaleY={t.scaleY || 1}
-									rotation={t.rotation || 0}
-									draggable={tool === "select" && !isBeingEdited}
-									listening={
-										tool === "select" ||
-										tool === "text" ||
-										tool === "eraser-object"
-									}
-									onDragStart={(e) => handleDragStart(e, t.id)}
-									onDragMove={(e) => handleDragMove(e, t.id)}
-									onDragEnd={(e) => handleDragEnd(e, t.id)}
-									onTransform={(e) => {
-										const node = e.target;
-										const scaleX = node.scaleX();
-										node.setAttrs({
-											width: Math.max(30, (node.width() || 100) * scaleX),
-											scaleX: 1,
-											scaleY: 1,
-										});
-									}}
-									onTransformEnd={(e) => handleTransformEnd(e, t.id)}
-									onDblClick={(e) => {
-										e.cancelBubble = true;
-										const pos = getLogicalPosition(e.target.getStage());
-										const idx = getCharIndexAtPoint(
-											t.text || "",
-											t.width || 240,
-											t.fontSize || 22,
-											pos.x - (t.x || 0),
-											pos.y - (t.y || 0),
-										);
-										startEditingText(
-											{
-												id: t.id,
-												x: t.x || 0,
-												y: t.y || 0,
-												width: t.width || 240,
-												text: t.text || "",
-												color: t.color || color,
-												fontSize: t.fontSize || 22,
-											},
-											idx,
-										);
-									}}
-									onDblTap={(e) => {
-										if (e) e.cancelBubble = true;
-										startEditingText(
-											{
-												id: t.id,
-												x: t.x || 0,
-												y: t.y || 0,
-												width: t.width || 240,
-												text: t.text || "",
-												color: t.color || color,
-												fontSize: t.fontSize || 22,
-											},
-											(t.text || "").length,
-										);
-									}}
-									shadowColor={
-										selectedIds.includes(t.id) && selectedIds.length === 1
-											? "#00e5ff"
-											: "transparent"
-									}
-									shadowBlur={
-										selectedIds.includes(t.id) && selectedIds.length === 1
-											? 6
-											: 0
-									}
-									onMouseEnter={(e) => {
-										if (tool === "select")
-											e.target.getStage().container().style.cursor = "move";
-										if (tool === "text")
-											e.target.getStage().container().style.cursor = "text";
-										if (tool === "eraser-object" && e.evt.buttons === 1)
-											eraseText(t.id);
-									}}
-									onMouseLeave={(e) => {
-										if (tool === "select")
-											e.target.getStage().container().style.cursor = "default";
-									}}
-									onMouseDown={(e) => {
-										if (tool === "eraser-object") {
-											e.cancelBubble = true;
-											eraseText(t.id);
-										}
-									}}
-								/>
-							);
-						})}
+						{texts.map((t) => (
+							<BoardText
+								key={t.id}
+								t={t}
+								editing={
+									editingTextInfo && editingTextInfo.id === t.id
+										? editingTextInfo
+										: null
+								}
+								fallbackColor={color}
+								tool={tool}
+								glow={t.id === soloSelectedId}
+								handlers={itemHandlers}
+							/>
+						))}
 
 						{editingTextInfo && !editingTextInfo.id && (
 							<KonvaText
@@ -2499,117 +2980,28 @@ const Room = () => {
 								listening={false}
 							/>
 						)}
+					</Layer>
 
-						{editingTextInfo && caretVisible && (
-							<Line
-								points={[
-									editingTextInfo.x + caretCoords.x,
-									editingTextInfo.y + caretCoords.y,
-									editingTextInfo.x + caretCoords.x,
-									editingTextInfo.y + caretCoords.y + caretCoords.height,
-								]}
-								stroke={editingTextInfo.color || color}
-								strokeWidth={Math.max(
-									2,
-									(editingTextInfo.fontSize || 22) * 0.08,
-								)}
-								lineCap="round"
-								listening={false}
-							/>
-						)}
-
-						{lines.map((line) => {
-							const isSelected = selectedIds.includes(line.id);
-							const commonProps = {
-								key: line.id,
-								id: line.id,
-								name: "board-item",
-								x: line.x || 0,
-								y: line.y || 0,
-								scaleX: line.scaleX || 1,
-								scaleY: line.scaleY || 1,
-								rotation: line.rotation || 0,
-								stroke: line.color,
-								strokeWidth:
-									line.tool === "highlighter"
-										? (line.thickness || 4) * 4
-										: line.thickness || 4,
-								opacity: line.tool === "highlighter" ? 0.4 : 1,
-								perfectDrawEnabled: false,
-								shadowForStrokeEnabled: false,
-								draggable: tool === "select",
-								listening: tool === "select" || tool === "eraser-object",
-								onDragStart: (e) => handleDragStart(e, line.id),
-								onDragMove: (e) => handleDragMove(e, line.id),
-								onDragEnd: (e) => handleDragEnd(e, line.id),
-								onTransformEnd: (e) => handleTransformEnd(e, line.id),
-								shadowColor:
-									isSelected && selectedIds.length === 1
-										? "#00e5ff"
-										: "transparent",
-								shadowBlur: isSelected && selectedIds.length === 1 ? 6 : 0,
-								onMouseDown: (e) => {
-									if (tool === "eraser-object") {
-										e.cancelBubble = true;
-										eraseLine(line.id);
-									}
-								},
-								onMouseEnter: (e) => {
-									if (tool === "select")
-										e.target.getStage().container().style.cursor = "move";
-									if (tool === "eraser-object" && e.evt.buttons === 1)
-										eraseLine(line.id);
-								},
-								onMouseLeave: (e) => {
-									if (tool === "select")
-										e.target.getStage().container().style.cursor = "default";
-								},
-							};
-
-							if (line.tool === "shape") {
-								if (
-									line.shapeType === "line" ||
-									line.shapeType === "dashedLine"
-								) {
-									return (
-										<Line
-											{...commonProps}
-											points={[0, 0, line.width, line.height]}
-											dash={line.shapeType === "dashedLine" ? [25, 25] : []}
-											strokeScaleEnabled={false}
-											hitStrokeWidth={Math.max(line.thickness || 4, 15)}
-										/>
-									);
+					{/* WARSTWA 2: rysunek (kreski i figury) – tylko tu działa gumka */}
+					<Layer listening={tool === "select" || tool === "eraser-object"}>
+						{lines.map((line) => (
+							<InkItem
+								key={line.id}
+								line={line}
+								interactive={tool === "select"}
+								erasable={tool === "eraser-object"}
+								glow={line.id === soloSelectedId}
+								visible={
+									selectedSet.has(line.id) ||
+									boundsIntersect(getLineBounds(line), viewRect)
 								}
+								handlers={itemHandlers}
+							/>
+						))}
+					</Layer>
 
-								return (
-									<Path
-										{...commonProps}
-										data={SHAPE_PATHS[line.shapeType] || SHAPE_PATHS.square}
-										strokeScaleEnabled={false}
-										lineCap="round"
-										lineJoin="round"
-									/>
-								);
-							}
-
-							return (
-								<Line
-									{...commonProps}
-									points={line.points || []}
-									tension={0.7}
-									lineCap="round"
-									lineJoin="round"
-									hitStrokeWidth={Math.max(line.thickness || 4, 15)}
-									globalCompositeOperation={
-										line.tool === "eraser-pixel"
-											? "destination-out"
-											: "source-over"
-									}
-								/>
-							);
-						})}
-
+					{/* WARSTWA 3: szkic rysowany w tej chwili – przerysowuje się tylko ta mała warstwa */}
+					<Layer listening={false}>
 						{currentLine &&
 							currentLine.tool === "shape" &&
 							(currentLine.shapeType === "line" ||
@@ -2620,26 +3012,27 @@ const Room = () => {
 									points={[0, 0, currentLine.width, currentLine.height]}
 									stroke={currentLine.color}
 									strokeWidth={currentLine.thickness}
-									dash={currentLine.shapeType === "dashedLine" ? [25, 25] : []}
-									lineCap="round"
+									dash={
+										currentLine.shapeType === "dashedLine"
+											? dashFor(currentLine.thickness || 4)
+											: undefined
+									}
+									lineCap={
+										currentLine.shapeType === "dashedLine" ? "butt" : "round"
+									}
 									listening={false}
 								/>
 							) : (
 								<Path
 									x={currentLine.x}
 									y={currentLine.y}
-									scaleX={
-										currentLine.width === 0 ? 0.01 : currentLine.width / 100
-									}
-									scaleY={
-										currentLine.height === 0 ? 0.01 : currentLine.height / 100
-									}
-									data={
-										SHAPE_PATHS[currentLine.shapeType] || SHAPE_PATHS.square
-									}
+									data={scalePathData(
+										SHAPE_PATHS[currentLine.shapeType] || SHAPE_PATHS.square,
+										currentLine.width === 0 ? 0.01 : currentLine.width / 100,
+										currentLine.height === 0 ? 0.01 : currentLine.height / 100,
+									)}
 									stroke={currentLine.color}
 									strokeWidth={currentLine.thickness}
-									strokeScaleEnabled={false}
 									lineCap="round"
 									lineJoin="round"
 									listening={false}
@@ -2660,11 +3053,27 @@ const Room = () => {
 								lineCap="round"
 								lineJoin="round"
 								listening={false}
-								globalCompositeOperation={
-									currentLine.tool === "eraser-pixel"
-										? "destination-out"
-										: "source-over"
-								}
+							/>
+						)}
+					</Layer>
+
+					{/* WARSTWA 4: nakładki (zaznaczenie, kursor tekstu, gumka, transformer) */}
+					<Layer>
+						{editingTextInfo && caretVisible && (
+							<Line
+								points={[
+									editingTextInfo.x + caretCoords.x,
+									editingTextInfo.y + caretCoords.y,
+									editingTextInfo.x + caretCoords.x,
+									editingTextInfo.y + caretCoords.y + caretCoords.height,
+								]}
+								stroke={editingTextInfo.color || color}
+								strokeWidth={Math.max(
+									2,
+									(editingTextInfo.fontSize || 22) * 0.08,
+								)}
+								lineCap="round"
+								listening={false}
 							/>
 						)}
 
@@ -2696,14 +3105,30 @@ const Room = () => {
 							/>
 						)}
 
+						<Circle
+							ref={eraserRingRef}
+							radius={10}
+							visible={false}
+							listening={false}
+							stroke={
+								bgTheme === "dark"
+									? "rgba(255, 255, 255, 0.85)"
+									: "rgba(15, 23, 42, 0.85)"
+							}
+							fill={
+								bgTheme === "dark"
+									? "rgba(255, 255, 255, 0.08)"
+									: "rgba(15, 23, 42, 0.06)"
+							}
+							strokeWidth={1.5}
+						/>
+
 						{tool === "select" && !editingTextInfo && (
 							<Transformer
 								ref={transformerRef}
 								enabledAnchors={
 									selectedIds.length > 0 &&
-									selectedIds.every((id) =>
-										textsRef.current.some((t) => t.id === id),
-									)
+									selectedIds.every((id) => textsMapRef.current.has(id))
 										? ["middle-left", "middle-right"]
 										: [
 												"top-left",

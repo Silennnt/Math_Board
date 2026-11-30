@@ -799,3 +799,67 @@
 		transform: translateX(-50%);
 	}
 }
+
+/* ---------- Podpisy figur (polskie nazwy po najechaniu) ---------- */
+.shape-select-btn {
+	position: relative;
+}
+
+.shape-select-btn:hover {
+	z-index: 5;
+}
+
+.shape-select-btn[data-label]::after {
+	content: attr(data-label);
+	position: absolute;
+	bottom: calc(100% + 10px);
+	left: 50%;
+	transform: translateX(-50%) translateY(4px);
+	padding: 6px 10px;
+	border-radius: 8px;
+	background: rgba(13, 19, 32, 0.96);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	color: #f8fafc;
+	font-size: 0.78rem;
+	font-weight: 600;
+	line-height: 1.2;
+	white-space: nowrap;
+	pointer-events: none;
+	opacity: 0;
+	transition:
+		opacity 0.15s ease,
+		transform 0.15s ease;
+	z-index: 20;
+}
+
+.shape-select-btn[data-label]:hover::after,
+.shape-select-btn[data-label]:focus-visible::after {
+	opacity: 1;
+	transform: translateX(-50%) translateY(0);
+}
+
+/* skrajne kolumny: podpis wyrównany do krawędzi, żeby nie wychodził poza panel */
+.shape-select-btn:nth-child(5n + 1)[data-label]::after {
+	left: 0;
+	transform: translateY(4px);
+}
+.shape-select-btn:nth-child(5n + 1)[data-label]:hover::after,
+.shape-select-btn:nth-child(5n + 1)[data-label]:focus-visible::after {
+	transform: translateY(0);
+}
+.shape-select-btn:nth-child(5n)[data-label]::after {
+	left: auto;
+	right: 0;
+	transform: translateY(4px);
+}
+.shape-select-btn:nth-child(5n)[data-label]:hover::after,
+.shape-select-btn:nth-child(5n)[data-label]:focus-visible::after {
+	transform: translateY(0);
+}
+
+.shapes-flyout-container.theme-light .shape-select-btn[data-label]::after {
+	background: #ffffff;
+	color: #0f172a;
+	border-color: rgba(15, 23, 42, 0.15);
+	box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+}

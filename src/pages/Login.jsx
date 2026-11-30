@@ -122,7 +122,7 @@ const Login = () => {
 			<MathBackground />
 			<div className="login-container">
 				<div className="login-card">
-					<h1 className="login-title">Math-Board</h1>
+					<h1 className="login-title">Tablica DCMath</h1>
 					<p className="login-subtitle">Panel dostępowy</p>
 
 					<form onSubmit={handleLogin} className="login-form">
