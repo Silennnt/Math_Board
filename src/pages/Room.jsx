@@ -359,6 +359,22 @@ const BoardText = memo(
 	},
 );
 
+// Polskie nazwy kolorów do dymków podpowiedzi
+const COLOR_NAMES = {
+	"#ffffff": "Biały",
+	"#94a3b8": "Szary",
+	"#00e5ff": "Turkusowy",
+	"#3b82f6": "Niebieski",
+	"#a855f7": "Fioletowy",
+	"#f472b6": "Różowy",
+	"#ef4444": "Czerwony",
+	"#f97316": "Pomarańczowy",
+	"#fbbf24": "Żółty",
+	"#84cc16": "Jasnozielony",
+	"#22c55e": "Zielony",
+	"#0d1320": "Ciemny granat",
+};
+
 const Room = () => {
 	const { roomId } = useParams();
 	const navigate = useNavigate();
@@ -1022,63 +1038,7 @@ const Room = () => {
 				const key = e.key.toLowerCase();
 				if (key === "z") {
 					e.preventDefault();
-					const myLines = linesRef.current.filter(
-						(l) => l.uid === currentUser?.uid,
-					);
-					const myImages = imagesRef.current.filter(
-						(img) => img.uid === currentUser?.uid,
-					);
-					const myTexts = textsRef.current.filter(
-						(t) => t.uid === currentUser?.uid,
-					);
-
-					const allMyItems = [
-						...myLines.map((l) => ({ ...l, type: "line" })),
-						...myImages.map((img) => ({ ...img, type: "image" })),
-						...myTexts.map((t) => ({ ...t, type: "text" })),
-					].filter((item) => item.timestamp);
-
-					allMyItems.sort((a, b) => b.timestamp - a.timestamp);
-
-					// cofnięcie gumki: przywróć oryginalne linie i usuń powstałe kawałki
-					const lastErase =
-						eraseUndoRef.current[eraseUndoRef.current.length - 1];
-					if (
-						lastErase &&
-						(allMyItems.length === 0 || lastErase.ts >= allMyItems[0].timestamp)
-					) {
-						eraseUndoRef.current.pop();
-						const undoUpdates = {};
-						lastErase.created.forEach((createdId) => {
-							undoUpdates[`lines/${createdId}`] = null;
-						});
-						lastErase.before.forEach((original, originalId) => {
-							const restored = { ...original };
-							delete restored.id;
-							undoUpdates[`lines/${originalId}`] = restored;
-						});
-						update(dbRef(database, `rooms/${roomId}`), undoUpdates).catch(
-							() => {},
-						);
-						return;
-					}
-
-					if (allMyItems.length > 0) {
-						const targetTimestamp = allMyItems[0].timestamp;
-						const itemsToRemove = allMyItems.filter(
-							(item) => item.timestamp === targetTimestamp,
-						);
-
-						itemsToRemove.forEach((item) => {
-							if (item.type === "line") {
-								remove(dbRef(database, `rooms/${roomId}/lines/${item.id}`));
-							} else if (item.type === "image") {
-								remove(dbRef(database, `rooms/${roomId}/images/${item.id}`));
-							} else if (item.type === "text") {
-								remove(dbRef(database, `rooms/${roomId}/texts/${item.id}`));
-							}
-						});
-					}
+					handleUndo();
 				} else if (key === "c") {
 					e.preventDefault();
 					handleCopy();
@@ -2342,6 +2302,61 @@ const Room = () => {
 		});
 	};
 
+	// Cofnij ostatni ruch bieżącego użytkownika (Ctrl+Z oraz przycisk na pasku)
+	const handleUndo = () => {
+		if (!currentUser) return;
+		const myLines = linesRef.current.filter((l) => l.uid === currentUser?.uid);
+		const myImages = imagesRef.current.filter(
+			(img) => img.uid === currentUser?.uid,
+		);
+		const myTexts = textsRef.current.filter((t) => t.uid === currentUser?.uid);
+
+		const allMyItems = [
+			...myLines.map((l) => ({ ...l, type: "line" })),
+			...myImages.map((img) => ({ ...img, type: "image" })),
+			...myTexts.map((t) => ({ ...t, type: "text" })),
+		].filter((item) => item.timestamp);
+
+		allMyItems.sort((a, b) => b.timestamp - a.timestamp);
+
+		// cofnięcie gumki: przywróć oryginalne linie i usuń powstałe kawałki
+		const lastErase = eraseUndoRef.current[eraseUndoRef.current.length - 1];
+		if (
+			lastErase &&
+			(allMyItems.length === 0 || lastErase.ts >= allMyItems[0].timestamp)
+		) {
+			eraseUndoRef.current.pop();
+			const undoUpdates = {};
+			lastErase.created.forEach((createdId) => {
+				undoUpdates[`lines/${createdId}`] = null;
+			});
+			lastErase.before.forEach((original, originalId) => {
+				const restored = { ...original };
+				delete restored.id;
+				undoUpdates[`lines/${originalId}`] = restored;
+			});
+			update(dbRef(database, `rooms/${roomId}`), undoUpdates).catch(() => {});
+			return;
+		}
+
+		if (allMyItems.length > 0) {
+			const targetTimestamp = allMyItems[0].timestamp;
+			const itemsToRemove = allMyItems.filter(
+				(item) => item.timestamp === targetTimestamp,
+			);
+
+			itemsToRemove.forEach((item) => {
+				if (item.type === "line") {
+					remove(dbRef(database, `rooms/${roomId}/lines/${item.id}`));
+				} else if (item.type === "image") {
+					remove(dbRef(database, `rooms/${roomId}/images/${item.id}`));
+				} else if (item.type === "text") {
+					remove(dbRef(database, `rooms/${roomId}/texts/${item.id}`));
+				}
+			});
+		}
+	};
+
 	const handleDeleteSelected = () => {
 		const updates = {};
 		selectedIds.forEach((id) => {
@@ -2629,7 +2644,8 @@ const Room = () => {
 					<button
 						className={`tool-icon-btn ${tool === "select" ? "active" : ""}`}
 						onClick={() => setTool("select")}
-						title="Wybierz i przesuwaj"
+						data-label="Wybierz i przesuwaj"
+						aria-label="Wybierz i przesuwaj"
 					>
 						<svg
 							width="22"
@@ -2647,7 +2663,8 @@ const Room = () => {
 					<button
 						className={`tool-icon-btn ${tool === "pen" ? "active" : ""}`}
 						onClick={() => setTool("pen")}
-						title="Ołówek"
+						data-label="Ołówek"
+						aria-label="Ołówek"
 					>
 						<svg
 							width="22"
@@ -2666,7 +2683,8 @@ const Room = () => {
 					<button
 						className={`tool-icon-btn ${tool === "highlighter" ? "active" : ""}`}
 						onClick={() => setTool("highlighter")}
-						title="Flamaster (Podkreślacz)"
+						data-label="Flamaster (Podkreślacz)"
+						aria-label="Flamaster (Podkreślacz)"
 					>
 						<svg
 							width="22"
@@ -2685,7 +2703,8 @@ const Room = () => {
 					<button
 						className={`tool-icon-btn ${tool === "shape" ? "active" : ""}`}
 						onClick={() => setShowShapeMenu(!showShapeMenu)}
-						title="Figury geometryczne 2D i 3D"
+						data-label="Figury geometryczne 2D i 3D"
+						aria-label="Figury geometryczne 2D i 3D"
 					>
 						<svg
 							width="22"
@@ -2703,7 +2722,8 @@ const Room = () => {
 					<button
 						className={`tool-icon-btn ${tool === "eraser-pixel" ? "active" : ""}`}
 						onClick={() => setTool("eraser-pixel")}
-						title="Gumka (Ślad)"
+						data-label="Gumka (Ślad)"
+						aria-label="Gumka (Ślad)"
 					>
 						<svg
 							width="22"
@@ -2722,7 +2742,8 @@ const Room = () => {
 					<button
 						className={`tool-icon-btn ${tool === "eraser-object" ? "active" : ""}`}
 						onClick={() => setTool("eraser-object")}
-						title="Gumka (Cały Obiekt)"
+						data-label="Gumka (Cały Obiekt)"
+						aria-label="Gumka (Cały Obiekt)"
 					>
 						<svg
 							width="22"
@@ -2743,7 +2764,8 @@ const Room = () => {
 					<button
 						className={`tool-icon-btn ${tool === "text" ? "active" : ""}`}
 						onClick={() => setTool("text")}
-						title="Tekst (T)"
+						data-label="Tekst "
+						aria-label="Tekst "
 					>
 						<svg
 							width="22"
@@ -2760,14 +2782,58 @@ const Room = () => {
 							<line x1="12" y1="4" x2="12" y2="20" />
 						</svg>
 					</button>
+					<button
+						className="tool-icon-btn"
+						onClick={handleUndo}
+						data-label="Cofnij (Ctrl+Z)"
+						aria-label="Cofnij (Ctrl+Z)"
+					>
+						<svg
+							width="22"
+							height="22"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<path d="M9 14L4 9l5-5" />
+							<path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+						</svg>
+					</button>
+					<button
+						className={`tool-icon-btn ${selectedIds.length === 0 ? "disabled-ui" : ""}`}
+						onClick={handleDeleteSelected}
+						disabled={selectedIds.length === 0}
+						data-label="Usuń zaznaczone (Delete)"
+						aria-label="Usuń zaznaczone (Delete)"
+					>
+						<svg
+							width="22"
+							height="22"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<polyline points="3 6 5 6 21 6" />
+							<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+							<path d="M10 11v6" />
+							<path d="M14 11v6" />
+							<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+						</svg>
+					</button>
 				</div>
 
 				<div
 					className={`toolbar-section ${
+						!editingTextInfo &&
 						tool !== "pen" &&
 						tool !== "highlighter" &&
 						tool !== "shape" &&
-						tool !== "select" &&
 						tool !== "text"
 							? "disabled-ui"
 							: ""
@@ -2783,7 +2849,9 @@ const Room = () => {
 								className={`color-swatch ${color === c ? "active" : ""}`}
 								style={{ backgroundColor: c }}
 								onClick={() => handleColorClick(c)}
-								title={c}
+								role="button"
+								data-label={COLOR_NAMES[c] || c}
+								aria-label={COLOR_NAMES[c] || c}
 							/>
 						))}
 					</div>
@@ -2827,7 +2895,8 @@ const Room = () => {
 						<button
 							className={`tool-icon-btn ${bgTheme === "dark" ? "active" : ""}`}
 							onClick={() => setBgTheme("dark")}
-							title="Ciemne tło"
+							data-label="Ciemne tło"
+							aria-label="Ciemne tło"
 						>
 							<svg
 								width="18"
@@ -2845,7 +2914,8 @@ const Room = () => {
 						<button
 							className={`tool-icon-btn ${bgTheme === "light" ? "active" : ""}`}
 							onClick={() => setBgTheme("light")}
-							title="Jasne tło"
+							data-label="Jasne tło"
+							aria-label="Jasne tło"
 						>
 							<svg
 								width="18"
