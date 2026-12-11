@@ -597,7 +597,7 @@ const Room = () => {
 			setShowShapeMenu(false);
 		}
 	}, [tool]);
-	const [color, setColor] = useState("#00e5ff");
+	const [color, setColor] = useState("#22c55e");
 	const [thickness, setThickness] = useState(4);
 	const [bgTheme, setBgTheme] = useState("dark");
 	const [showGrid, setShowGrid] = useState(true);
