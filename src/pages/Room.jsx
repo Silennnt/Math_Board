@@ -387,10 +387,10 @@ const makeAxesDataUrl = (theme) => {
 	const pad = 34;
 	const step = (c - pad) / AXES_RANGE;
 	const dark = theme === "dark";
-	const bg = dark ? "#111a2e" : "#ffffff";
-	const border = dark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.18)";
-	const ink = dark ? "#e2e8f0" : "#0f172a";
-	const gridInk = dark ? "rgba(255,255,255,0.09)" : "rgba(15,23,42,0.09)";
+	const bg = dark ? "#0c1322" : "#ffffff";
+	const border = dark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.18)";
+	const ink = dark ? "#9fb0c8" : "#0f172a";
+	const gridInk = dark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.09)";
 
 	let grid = "";
 	let ticks = "";
