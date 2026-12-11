@@ -1,0 +1,58 @@
+/* Ekran ładowania w motywie aplikacji (to samo tło co panel ucznia) */
+.app-loading {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 16px;
+	font-family: "Manrope", system-ui, sans-serif;
+	background-color: #090e18;
+	background-image:
+		radial-gradient(1100px 600px at 12% -8%, rgba(64, 96, 160, 0.22), transparent 60%),
+		radial-gradient(900px 520px at 100% 10%, rgba(122, 96, 74, 0.12), transparent 60%),
+		radial-gradient(1200px 700px at 50% 120%, rgba(30, 52, 96, 0.35), transparent 65%),
+		linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+		linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+	background-size: auto, auto, auto, 48px 48px, 48px 48px;
+}
+
+.app-loading::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: radial-gradient(ellipse at 50% 40%, transparent 55%, rgba(3, 6, 12, 0.55) 100%);
+}
+
+.app-loading-spinner {
+	position: relative;
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
+	border: 3px solid rgba(164, 175, 195, 0.15);
+	border-top-color: #c9a27e;
+	animation: app-loading-spin 0.9s linear infinite;
+}
+
+.app-loading-text {
+	position: relative;
+	font-size: 14px;
+	font-weight: 600;
+	color: #6c7894;
+	letter-spacing: 0.02em;
+}
+
+@keyframes app-loading-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.app-loading-spinner {
+		animation-duration: 2.4s;
+	}
+}

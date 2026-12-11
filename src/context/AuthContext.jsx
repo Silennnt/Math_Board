@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase";
+import LoadingScreen from "../components/LoadingScreen";
 
 const AuthContext = createContext();
 
@@ -17,13 +18,7 @@ export const AuthProvider = ({ children }) => {
 	}, []);
 
 	if (loading) {
-		return (
-			<div
-				style={{ color: "var(--cyan)", padding: "2rem", textAlign: "center" }}
-			>
-				Ładowanie sesji...
-			</div>
-		);
+		return <LoadingScreen text="Ładowanie sesji…" />;
 	}
 
 	return (
