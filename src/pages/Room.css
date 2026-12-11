@@ -1021,3 +1021,9 @@
 .tool-icon-btn.festive-fab[data-label]::after { top: 50%; bottom: auto; left: auto; right: calc(100% + 12px); transform: translateY(-50%) translateX(4px); }
 .tool-icon-btn.festive-fab[data-label]:hover::after, .tool-icon-btn.festive-fab[data-label]:focus-visible::after { transform: translateY(-50%) translateX(0); }
 .tool-icon-btn.festive-fab.theme-light[data-label]::after { background: #ffffff; color: #0f172a; border-color: rgba(15,23,42,0.15); box-shadow: 0 6px 20px rgba(15,23,42,0.12); }
+
+/* Tło tablicy i pasków jak w panelu ucznia (tylko tryb ciemny) */
+.room-container.room-bg-dark { --glass-bg: rgba(17, 26, 43, 0.82); --glass-brd: #1f2b44; }
+.room-container.room-bg-dark { background-image: radial-gradient(1100px 600px at 12% -8%, rgba(64,96,160,.22), transparent 60%), radial-gradient(900px 520px at 100% 10%, rgba(122,96,74,.12), transparent 60%), radial-gradient(1200px 700px at 50% 120%, rgba(30,52,96,.35), transparent 65%); }
+/* winieta: pierwszy element w kolejności, więc canvas i paski rysują się nad nią */
+.room-container.room-bg-dark::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; background: radial-gradient(ellipse at 50% 40%, transparent 55%, rgba(3,6,12,.55) 100%); }

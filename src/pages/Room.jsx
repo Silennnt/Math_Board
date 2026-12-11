@@ -915,6 +915,31 @@ const Room = () => {
 		canvas.height = 50;
 		const ctx = canvas.getContext("2d");
 
+		// W trybie ciemnym kafelek jest przezroczysty, widać tło CSS pod canvasem
+		if (bgTheme !== "dark") {
+			ctx.fillStyle = "#f8fafc";
+			ctx.fillRect(0, 0, 50, 50);
+		}
+
+		ctx.strokeStyle =
+			bgTheme === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.15)";
+		ctx.lineWidth = 1;
+		ctx.beginPath();
+		ctx.moveTo(50, 0);
+		ctx.lineTo(50, 50);
+		ctx.lineTo(0, 50);
+		ctx.stroke();
+
+		return canvas;
+	}, [bgTheme]);
+
+	// Pełny (nieprzezroczysty) kafelek do zrzutów tablicy
+	const gridPatternSolid = useMemo(() => {
+		const canvas = document.createElement("canvas");
+		canvas.width = 50;
+		canvas.height = 50;
+		const ctx = canvas.getContext("2d");
+
 		ctx.fillStyle = bgTheme === "dark" ? "#0d1320" : "#f8fafc";
 		ctx.fillRect(0, 0, 50, 50);
 
@@ -2640,7 +2665,11 @@ const Room = () => {
 			const oldScaleY = stage.scaleY();
 			const oldX = stage.x();
 			const oldY = stage.y();
-			const oldBgAttrs = { ...bgRect.attrs };
+			const oldBgAttrs = {
+				...bgRect.attrs,
+				fill: bgRect.attrs.fill ?? null,
+				fillPatternImage: bgRect.attrs.fillPatternImage ?? null,
+			};
 			const festiveLayer = stage.findOne(".festive-layer");
 			if (festiveLayer) festiveLayer.visible(false);
 			restoreView = () => {
@@ -2697,6 +2726,8 @@ const Room = () => {
 				height: bHeight,
 				fillPatternOffsetX: minX,
 				fillPatternOffsetY: minY,
+				fillPatternImage: showGrid ? gridPatternSolid : null,
+				fill: showGrid ? null : bgTheme === "dark" ? "#0d1320" : "#f8fafc",
 			});
 
 			stage.draw();
@@ -2844,8 +2875,8 @@ const Room = () => {
 	return (
 		<div
 			ref={containerRef}
-			className="room-container"
-			style={{ backgroundColor: bgTheme === "dark" ? "#0d1320" : "#f8fafc" }}
+			className={`room-container ${bgTheme === "dark" ? "room-bg-dark" : "room-bg-light"}`}
+			style={{ backgroundColor: bgTheme === "dark" ? "#090e18" : "#f8fafc" }}
 			tabIndex={0}
 		>
 			<aside
@@ -3454,7 +3485,7 @@ const Room = () => {
 							height={dimensions.height / stageConfig.scale}
 							fillPatternImage={showGrid ? gridPattern : null}
 							fill={
-								!showGrid ? (bgTheme === "dark" ? "#0d1320" : "#f8fafc") : null
+								!showGrid ? (bgTheme === "dark" ? null : "#f8fafc") : null
 							}
 							fillPatternOffsetX={-stageConfig.x / stageConfig.scale}
 							fillPatternOffsetY={-stageConfig.y / stageConfig.scale}
