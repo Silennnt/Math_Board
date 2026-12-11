@@ -536,6 +536,12 @@ const Dashboard = () => {
 					: new Date(a.createdAt) - new Date(b.createdAt),
 			);
 		const lastShot = isPrivateGallery ? screenshots[0] : null;
+		const rawName =
+			currentUser?.displayName?.trim().split(/\s+/)[0] ||
+			(currentUser?.email || "").split("@")[0].split(/[._\-+0-9]/)[0] ||
+			(currentUser?.email || "").split("@")[0] ||
+			"uczniu";
+		const studentName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
 
 		return (
 			<div className="cc-root">
@@ -574,7 +580,8 @@ const Dashboard = () => {
 									<span className="cc-dot-live"></span>
 									<span className="cc-label">Tablica prywatna</span>
 								</div>
-								<h1 className="cc-h1 cc-h1-lg">Moja tablica</h1>
+								<h1 className="cc-chalk-hello">Cześć, {studentName}!</h1>
+								<p className="cc-chalk-sub">Moja tablica</p>
 								<dl className="cc-hero-facts">
 									<div>
 										<dt>Zapisane zajęcia</dt>

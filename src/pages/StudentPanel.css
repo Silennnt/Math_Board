@@ -1,5 +1,5 @@
 /* Panel ucznia: motyw "granatowa tablica" (wszystko pod .cc-root, nie wpływa na widok nauczyciela) */
-@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Caveat:wght@600;700&display=swap");
 
    .cc-root{
     /* granat z tablicy w aplikacji */
@@ -138,7 +138,13 @@
   .cc-root .cc-empty{flex-direction:column;text-align:center}
   }
 
-  .cc-root{min-height:100vh;position:relative;z-index:1}
+  .cc-root{min-height:100vh;position:relative;z-index:1;background-color:var(--bg);background-image:radial-gradient(1100px 600px at 12% -8%,rgba(64,96,160,.22),transparent 60%),radial-gradient(900px 520px at 100% 10%,rgba(122,96,74,.12),transparent 60%),radial-gradient(1200px 700px at 50% 120%,rgba(30,52,96,.35),transparent 65%),linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);background-size:auto,auto,auto,48px 48px,48px 48px;background-attachment:fixed}
+  /* lekka winieta po bokach */
+  .cc-root::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at 50% 40%,transparent 55%,rgba(3,6,12,.55) 100%)}
+  /* napis kredą na tablicy */
+  .cc-root .cc-chalk-hello{font-family:"Caveat","Segoe Print","Comic Sans MS",cursive;font-weight:700;font-size:clamp(46px,7vw,76px);line-height:1;margin:14px 0 4px;color:var(--chalk-w);letter-spacing:.01em;transform:rotate(-1.5deg);transform-origin:left center;text-shadow:0 0 1px rgba(241,237,227,.9),1px 1px 0 rgba(241,237,227,.18),-1px 0 2px rgba(241,237,227,.25),0 0 14px rgba(241,237,227,.08)}
+  .cc-root .cc-chalk-sub{font-family:"Caveat","Segoe Print",cursive;font-weight:600;font-size:clamp(22px,2.6vw,28px);color:var(--chalk-y);opacity:.9;margin:0 0 20px 4px;transform:rotate(-1deg)}
+  .cc-root .cc-chalk-sub::after{content:"";display:block;width:120px;height:3px;margin-top:2px;border-radius:2px;background:var(--chalk-y);opacity:.55;transform:rotate(-1deg)}
   .cc-root *{box-sizing:border-box}
   .cc-root p,.cc-root h1,.cc-root h2,.cc-root dl,.cc-root dd,.cc-root ul{margin:0;padding:0}
   .cc-root .cc-shot-thumb{cursor:zoom-in;overflow:hidden}
