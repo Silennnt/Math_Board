@@ -10,7 +10,9 @@ import {
 	Path,
 	Circle,
 	Text as KonvaText,
+	Shape,
 } from "react-konva";
+import Konva from "konva";
 import {
 	ref as dbRef,
 	onValue,
@@ -375,6 +377,180 @@ const COLOR_NAMES = {
 	"#0d1320": "Ciemny granat",
 };
 
+// ---------- Układ współrzędnych (wstawiany jako obraz SVG z pełnym tłem) ----------
+const AXES_SIZE = 520;
+const AXES_RANGE = 10;
+
+const makeAxesDataUrl = (theme) => {
+	const S = AXES_SIZE;
+	const c = S / 2;
+	const pad = 34;
+	const step = (c - pad) / AXES_RANGE;
+	const dark = theme === "dark";
+	const bg = dark ? "#111a2e" : "#ffffff";
+	const border = dark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.18)";
+	const ink = dark ? "#e2e8f0" : "#0f172a";
+	const gridInk = dark ? "rgba(255,255,255,0.09)" : "rgba(15,23,42,0.09)";
+
+	let grid = "";
+	let ticks = "";
+	for (let i = -AXES_RANGE; i <= AXES_RANGE; i++) {
+		if (i === 0) continue;
+		const p = c + i * step;
+		grid += `<path d="M${p} ${pad} V${S - pad} M${pad} ${p} H${S - pad}" stroke="${gridInk}" stroke-width="1"/>`;
+		ticks += `<path d="M${p} ${c - 5} V${c + 5} M${c - 5} ${p} H${c + 5}" stroke="${ink}" stroke-width="1.6"/>`;
+		if (i % 2 === 0) {
+			ticks += `<text x="${p}" y="${c + 20}" text-anchor="middle">${i}</text>`;
+			ticks += `<text x="${c - 10}" y="${c - i * step + 4}" text-anchor="end">${i}</text>`;
+		}
+	}
+
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="${ink}">
+<rect x="1" y="1" width="${S - 2}" height="${S - 2}" rx="14" fill="${bg}" stroke="${border}" stroke-width="2"/>
+${grid}
+<path d="M${pad - 10} ${c} H${S - pad + 12} M${c} ${S - pad + 10} V${pad - 12}" stroke="${ink}" stroke-width="2.2"/>
+<path d="M${S - pad + 14} ${c} l-12 -6 v12 z M${c} ${pad - 14} l-6 12 h12 z" fill="${ink}"/>
+${ticks}
+<text x="${c - 9}" y="${c + 20}" text-anchor="end">0</text>
+<text x="${S - pad + 8}" y="${c - 12}" font-size="18" font-style="italic" text-anchor="end">x</text>
+<text x="${c + 14}" y="${pad - 4}" font-size="18" font-style="italic">y</text>
+</svg>`;
+	return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+};
+
+// ---------- Tryb świąteczny: padający śnieg + lampki u góry ----------
+// Śnieg jest osobną warstwą Konvy tuż nad tłem, więc pada POD rysunkami i obiektami
+// (nie przykrywa wykresów ani pisma). Warstwa nie reaguje na kliknięcia
+// i jest ukrywana przy robieniu zrzutu.
+const GARLAND_COLORS = ["#ef4444", "#facc15", "#22c55e", "#38bdf8", "#f472b6"];
+
+const FestiveSnowLayer = memo(({ width, height, theme, stageX, stageY, scale }) => {
+	const shapeRef = useRef(null);
+	const sizeRef = useRef({ w: width, h: height });
+	sizeRef.current = { w: width, h: height };
+	const themeRef = useRef(theme);
+	themeRef.current = theme;
+	const flakesRef = useRef(null);
+
+	if (!flakesRef.current) {
+		const count = Math.min(140, Math.round((width * height) / 11000));
+		flakesRef.current = Array.from({ length: count }, () => ({
+			x: Math.random() * width,
+			y: Math.random() * height,
+			r: 0.8 + Math.random() * 2.4,
+			s: 0.3 + Math.random() * 0.9,
+			d: Math.random() * Math.PI * 2,
+		}));
+	}
+
+	useEffect(() => {
+		const layer = shapeRef.current?.getLayer();
+		if (!layer) return undefined;
+		const anim = new Konva.Animation(() => {
+			const { w, h } = sizeRef.current;
+			for (const f of flakesRef.current) {
+				f.y += f.s;
+				f.d += 0.01;
+				f.x += Math.sin(f.d) * 0.4;
+				if (f.y > h + 5) {
+					f.y = -5;
+					f.x = Math.random() * w;
+				}
+				if (f.x > w + 5) f.x = -5;
+				if (f.x < -5) f.x = w + 5;
+			}
+		}, layer);
+		anim.start();
+		return () => anim.stop();
+	}, []);
+
+	return (
+		<Layer listening={false} name="festive-layer">
+			<Shape
+				ref={shapeRef}
+				x={-stageX / scale}
+				y={-stageY / scale}
+				scaleX={1 / scale}
+				scaleY={1 / scale}
+				listening={false}
+				perfectDrawEnabled={false}
+				sceneFunc={(konvaCtx) => {
+					const ctx = konvaCtx._context;
+					ctx.fillStyle =
+						themeRef.current === "dark"
+							? "rgba(255,255,255,0.75)"
+							: "rgba(120,160,210,0.75)";
+					for (const f of flakesRef.current) {
+						ctx.beginPath();
+						ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+						ctx.fill();
+					}
+				}}
+			/>
+		</Layer>
+	);
+});
+
+const FestiveGarland = memo(() => {
+	const garland = useMemo(() => {
+		const seg = 120;
+		const width = 1920;
+		let d = "M0 8 ";
+		for (let x = 0; x < width; x += seg) d += `Q ${x + seg / 2} 46 ${x + seg} 8 `;
+		const bulbs = [];
+		let i = 0;
+		for (let x = 0; x < width; x += seg) {
+			for (let k = 1; k <= 4; k++) {
+				const t = k / 5;
+				const px = x + seg * t;
+				const py = (1 - t) * (1 - t) * 8 + 2 * (1 - t) * t * 46 + t * t * 8;
+				bulbs.push({
+					key: `${x}_${k}`,
+					px,
+					py,
+					color: GARLAND_COLORS[i % GARLAND_COLORS.length],
+					delay: (i % 5) * 0.45,
+				});
+				i += 1;
+			}
+		}
+		return { d, bulbs, width };
+	}, []);
+
+	return (
+		<div className="festive-overlay" aria-hidden="true">
+			<svg
+				className="festive-garland"
+				viewBox={`0 0 ${garland.width} 70`}
+				preserveAspectRatio="xMinYMin slice"
+			>
+				<path d={garland.d} stroke="#1f5130" strokeWidth="3" fill="none" />
+				{garland.bulbs.map((b) => (
+					<g key={b.key}>
+						<rect
+							x={b.px - 2.5}
+							y={b.py - 1}
+							width="5"
+							height="5"
+							rx="1"
+							fill="#475569"
+						/>
+						<ellipse
+							className="festive-bulb"
+							cx={b.px}
+							cy={b.py + 11}
+							rx="5"
+							ry="8"
+							fill={b.color}
+							style={{ animationDelay: `${b.delay}s` }}
+						/>
+					</g>
+				))}
+			</svg>
+		</div>
+	);
+});
+
 const Room = () => {
 	const { roomId } = useParams();
 	const navigate = useNavigate();
@@ -425,6 +601,7 @@ const Room = () => {
 	const [thickness, setThickness] = useState(4);
 	const [bgTheme, setBgTheme] = useState("dark");
 	const [showGrid, setShowGrid] = useState(true);
+	const [festiveMode, setFestiveMode] = useState(false);
 
 	const [stageConfig, setStageConfig] = useState({ scale: 1, x: 0, y: 0 });
 	const [dimensions, setDimensions] = useState({
@@ -1160,6 +1337,13 @@ const Room = () => {
 			setCursors(snapshot.val() || {});
 		});
 
+		const festiveRef = dbRef(database, `rooms/${roomId}/settings/festive`);
+		const unsubscribeFestive = onValue(
+			festiveRef,
+			(snapshot) => setFestiveMode(snapshot.val() === true),
+			() => setFestiveMode(false),
+		);
+
 		const sessionRef = dbRef(database, `rooms/${roomId}/sessionInfo/createdAt`);
 		const unsubscribeSession = onValue(sessionRef, (snapshot) => {
 			setSessionCreatedAt(snapshot.val());
@@ -1172,6 +1356,7 @@ const Room = () => {
 		onDisconnect(myCursorRef).remove();
 
 		return () => {
+			unsubscribeFestive();
 			unsubscribeCursors();
 			unsubscribeSession();
 			remove(myCursorRef).catch(() => {});
@@ -2303,6 +2488,36 @@ const Room = () => {
 	};
 
 	// Cofnij ostatni ruch bieżącego użytkownika (Ctrl+Z oraz przycisk na pasku)
+	const toggleFestiveMode = () => {
+		if (!isTutor) return;
+		set(dbRef(database, `rooms/${roomId}/settings/festive`), !festiveMode).catch(
+			(err) => console.error("Błąd przełączania trybu świątecznego:", err),
+		);
+	};
+
+	const handleInsertAxes = () => {
+		const config = stageConfigRef.current;
+		const size = AXES_SIZE;
+		const x = (dimensions.width / 2 - config.x) / config.scale - size / 2;
+		const y = (dimensions.height / 2 - config.y) / config.scale - size / 2;
+		const newKey = push(dbRef(database, `rooms/${roomId}/images`)).key;
+		set(dbRef(database, `rooms/${roomId}/images/${newKey}`), {
+			url: makeAxesDataUrl(bgTheme),
+			kind: "axes",
+			x,
+			y,
+			scaleX: 1,
+			scaleY: 1,
+			rotation: 0,
+			width: size,
+			height: size,
+			uid: currentUser?.uid,
+			timestamp: Date.now(),
+		}).catch((err) => console.error("Błąd wstawiania układu:", err));
+		setTool("select");
+		setSelectedIds([newKey]);
+	};
+
 	const handleUndo = () => {
 		if (!currentUser) return;
 		const myLines = linesRef.current.filter((l) => l.uid === currentUser?.uid);
@@ -2425,10 +2640,13 @@ const Room = () => {
 			const oldX = stage.x();
 			const oldY = stage.y();
 			const oldBgAttrs = { ...bgRect.attrs };
+			const festiveLayer = stage.findOne(".festive-layer");
+			if (festiveLayer) festiveLayer.visible(false);
 			restoreView = () => {
 				stage.scale({ x: oldScaleX, y: oldScaleY });
 				stage.position({ x: oldX, y: oldY });
 				bgRect.setAttrs(oldBgAttrs);
+				if (festiveLayer) festiveLayer.visible(true);
 			};
 
 			stage.scale({ x: 1, y: 1 });
@@ -2495,6 +2713,7 @@ const Room = () => {
 			stage.scale({ x: oldScaleX, y: oldScaleY });
 			stage.position({ x: oldX, y: oldY });
 			bgRect.setAttrs(oldBgAttrs);
+			if (festiveLayer) festiveLayer.visible(true);
 			stage.draw();
 
 			const timestamp = Date.now();
@@ -2629,7 +2848,9 @@ const Room = () => {
 			style={{ backgroundColor: bgTheme === "dark" ? "#0d1320" : "#f8fafc" }}
 			tabIndex={0}
 		>
-			<aside className={`room-toolbar left-toolbar theme-${bgTheme}`}>
+			<aside
+				className={`room-toolbar left-toolbar theme-${bgTheme}`}
+			>
 				<div className="toolbar-section">
 					<button
 						className="btn-leave"
@@ -2780,6 +3001,29 @@ const Room = () => {
 							<polyline points="4 7 4 4 20 4 20 7" />
 							<line x1="9" y1="20" x2="15" y2="20" />
 							<line x1="12" y1="4" x2="12" y2="20" />
+						</svg>
+					</button>
+					<button
+						className="tool-icon-btn"
+						onClick={handleInsertAxes}
+						data-label="Układ współrzędnych (±10)"
+						aria-label="Układ współrzędnych (±10)"
+					>
+						<svg
+							width="22"
+							height="22"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<path d="M12 3v18" />
+							<path d="M3 12h18" />
+							<path d="M12 3l-2.5 2.5M12 3l2.5 2.5" />
+							<path d="M21 12l-2.5-2.5M21 12l-2.5 2.5" />
+							<path d="M7 11v2M17 11v2M11 7h2M11 17h2" />
 						</svg>
 					</button>
 					<button
@@ -3039,6 +3283,39 @@ const Room = () => {
 					}}
 				/>
 
+				{festiveMode && <FestiveGarland />}
+
+				{isTutor && (
+					<button
+						className={`tool-icon-btn festive-fab theme-${bgTheme} ${festiveMode ? "active" : ""}`}
+						onClick={toggleFestiveMode}
+						data-label={
+							festiveMode
+								? "Wyłącz tryb świąteczny (u wszystkich)"
+								: "Tryb świąteczny: śnieg i lampki (u wszystkich)"
+						}
+						aria-label="Tryb świąteczny"
+						aria-pressed={festiveMode}
+					>
+						<svg
+							width="20"
+							height="20"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							<path d="M12 2v20" />
+							<path d="M3.3 7l17.4 10" />
+							<path d="M3.3 17L20.7 7" />
+							<path d="M9.5 3.5L12 6l2.5-2.5" />
+							<path d="M9.5 20.5L12 18l2.5 2.5" />
+						</svg>
+					</button>
+				)}
+
 				<div className="remote-cursors-overlay">
 					{Object.entries(cursors).map(([uid, cursorData]) => {
 						if (uid === currentUser?.uid) return null;
@@ -3183,6 +3460,17 @@ const Room = () => {
 							fillPatternOffsetY={-stageConfig.y / stageConfig.scale}
 						/>
 					</Layer>
+
+					{festiveMode && (
+						<FestiveSnowLayer
+							width={dimensions.width}
+							height={dimensions.height}
+							theme={bgTheme}
+							stageX={stageConfig.x}
+							stageY={stageConfig.y}
+							scale={stageConfig.scale}
+						/>
+					)}
 
 					{/* WARSTWA 1: obrazy i teksty (gumka ich nie rusza) */}
 					<Layer
