@@ -3,7 +3,6 @@ import { useNavigate, Link } from "react-router-dom";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { ref, get, set, update } from "firebase/database";
 import { auth, database } from "../firebase";
-import MathBackground from "../components/MathBackground";
 import "./Login.css";
 import Swal from "sweetalert2";
 
@@ -119,7 +118,6 @@ const Login = () => {
 
 	return (
 		<>
-			<MathBackground />
 			<div className="login-container">
 				<div className="login-card">
 					<h1 className="login-title">Tablica DCMath</h1>
@@ -156,7 +154,7 @@ const Login = () => {
 							style={{ marginTop: "15px", textAlign: "center" }}
 						>
 							Nie masz konta?{" "}
-							<Link to="/register" style={{ color: "var(--cyan)" }}>
+							<Link to="/register">
 								Zarejestruj się
 							</Link>
 						</p>

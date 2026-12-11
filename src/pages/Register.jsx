@@ -4,7 +4,6 @@ import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
 import { ref, set } from "firebase/database";
 import { useNavigate, Link } from "react-router-dom";
 import "./Login.css";
-import MathBackground from "../components/MathBackground";
 import Swal from "sweetalert2";
 
 const Register = () => {
@@ -61,7 +60,6 @@ const Register = () => {
 
 	return (
 		<>
-			<MathBackground />
 			<div className="login-container">
 				<div className="login-card">
 					<h1 className="login-title">Rejestracja</h1>
@@ -116,7 +114,7 @@ const Register = () => {
 							style={{ marginTop: "15px", textAlign: "center" }}
 						>
 							Masz już konto?{" "}
-							<Link to="/login" style={{ color: "var(--cyan)" }}>
+							<Link to="/login">
 								Zaloguj się
 							</Link>
 						</p>
