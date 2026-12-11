@@ -2625,6 +2625,7 @@ const Room = () => {
 	};
 
 	const handleSaveScreenshot = async () => {
+		const clickedAt = new Date().toISOString();
 		if (!stageRef.current) return;
 		setIsSaving(true);
 
@@ -2725,11 +2726,10 @@ const Room = () => {
 			const downloadUrl = await getDownloadURL(imageRef);
 
 			const screenshotsDbRef = dbRef(database, `rooms/${roomId}/screenshots`);
-			const lessonDate = sessionCreatedAt || new Date().toISOString();
 
 			await push(screenshotsDbRef, {
 				url: downloadUrl,
-				createdAt: lessonDate,
+				createdAt: clickedAt,
 			});
 
 			Swal.fire({
