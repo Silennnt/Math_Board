@@ -66,7 +66,7 @@ const SHAPE_PATHS = {
 	cylinder:
 		"M0 20 C0 0 100 0 100 20 C100 40 0 40 0 20 M0 20 L0 80 C0 100 100 100 100 80 L100 20",
 	cone: "M50 0 L0 80 C0 100 100 100 100 80 Z M0 80 C0 60 100 60 100 80",
-	pyramid: "M50 0 L0 80 L100 80 Z M50 0 L40 100 L100 80 M0 80 L40 100",
+	pyramid: "M0 85 L70 85 L100 65 L30 65 Z M50 0 L0 85 M50 0 L70 85 M50 0 L100 65 M50 0 L30 65",
 	pyramidTriangular:
 		"M50 0 L20 70 L80 70 Z M50 0 L50 100 L80 70 M20 70 L50 100",
 	pyramidHexagonal:
@@ -92,7 +92,7 @@ const SHAPE_LABELS = {
 	prismHexagonal: "Graniastosłup sześciokątny",
 	cylinder: "Walec",
 	cone: "Stożek",
-	pyramid: "Ostrosłup czworokątny",
+	pyramid: "Ostrosłup prawidłowy czworokątny",
 	pyramidTriangular: "Ostrosłup trójkątny",
 	pyramidHexagonal: "Ostrosłup sześciokątny",
 };
