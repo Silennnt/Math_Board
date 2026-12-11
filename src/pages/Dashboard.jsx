@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, Fragment } from "react";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "firebase/auth";
 import {
@@ -14,6 +14,7 @@ import { auth, database, storage } from "../firebase";
 import MathBackground from "../components/MathBackground";
 import { useAuth } from "../context/AuthContext";
 import "./Dashboard.css";
+import "./StudentPanel.css";
 import Swal from "sweetalert2";
 
 const TUTOR_EMAIL = "dawidchrzaszcz64@gmail.com";
@@ -36,6 +37,8 @@ const Dashboard = () => {
 	const [selectedForGroup, setSelectedForGroup] = useState([]);
 	const [groupName, setGroupName] = useState("");
 	const [activeStudentGallery, setActiveStudentGallery] = useState(null);
+	const [studentMonth, setStudentMonth] = useState("all");
+	const [studentSortNewest, setStudentSortNewest] = useState(true);
 	const isTutor = currentUser?.email === TUTOR_EMAIL;
 
 	useEffect(() => {
@@ -421,6 +424,395 @@ const Dashboard = () => {
 			</div>
 		);
 	};
+
+	const previewModal = (
+		<>
+			{previewImage && (
+				<div className="preview-modal-overlay" onClick={closePreview}>
+					<div
+						className="preview-modal-content"
+						onClick={(e) => e.stopPropagation()}
+					>
+						<div className="preview-toolbar">
+							<span className="zoom-level">
+								Skala: {Math.round(zoomScale * 100)}%
+							</span>
+							<button
+								onClick={handleZoomOut}
+								className="btn-zoom"
+								title="Oddal"
+							>
+								➖
+							</button>
+							<button
+								onClick={handleZoomIn}
+								className="btn-zoom"
+								title="Przybliż"
+							>
+								➕
+							</button>
+							<button onClick={closePreview} className="btn-close-modal">
+								Zamknij
+							</button>
+						</div>
+						<div className="preview-image-container">
+							<img
+								src={previewImage}
+								alt="Podgląd"
+								style={{ width: `${zoomScale * 100}%`, height: "auto" }}
+								className="preview-img"
+							/>
+						</div>
+					</div>
+				</div>
+			)}
+		</>
+	);
+
+	// ---------- Panel ucznia: motyw "granatowa tablica" ----------
+	const MONTH_CHALKS = [
+		"var(--chalk-y)",
+		"var(--chalk-b)",
+		"var(--chalk-p)",
+		"var(--chalk-g)",
+		"var(--chalk-w)",
+	];
+	const monthKey = (iso) => {
+		const d = new Date(iso);
+		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+	};
+	const formatMonth = (iso) => {
+		const label = new Date(iso).toLocaleDateString("pl-PL", {
+			month: "long",
+			year: "numeric",
+		});
+		return label.charAt(0).toUpperCase() + label.slice(1);
+	};
+	const formatDay = (iso) =>
+		new Date(iso).toLocaleDateString("pl-PL", {
+			day: "2-digit",
+			month: "2-digit",
+			year: "numeric",
+		});
+	const formatWeekdayTime = (iso) => {
+		const d = new Date(iso);
+		const weekday = d.toLocaleDateString("pl-PL", { weekday: "short" });
+		const time = d.toLocaleTimeString("pl-PL", {
+			hour: "2-digit",
+			minute: "2-digit",
+		});
+		return `${weekday} ${time}`;
+	};
+
+	const renderStudent = () => {
+		const myGroups = groups.filter(
+			(g) => g.participants && g.participants[currentUser.uid],
+		);
+		const isPrivateGallery =
+			!activeStudentGallery || activeStudentGallery === currentUser.uid;
+
+		const months = [];
+		screenshots.forEach((shot) => {
+			const key = monthKey(shot.createdAt);
+			const found = months.find((m) => m.key === key);
+			if (found) found.count += 1;
+			else
+				months.push({ key, label: formatMonth(shot.createdAt), count: 1 });
+		});
+		const chalkFor = (key) =>
+			MONTH_CHALKS[
+				Math.max(0, months.findIndex((m) => m.key === key)) %
+					MONTH_CHALKS.length
+			];
+		const visibleShots = screenshots
+			.filter(
+				(shot) =>
+					studentMonth === "all" || monthKey(shot.createdAt) === studentMonth,
+			)
+			.slice()
+			.sort((a, b) =>
+				studentSortNewest
+					? new Date(b.createdAt) - new Date(a.createdAt)
+					: new Date(a.createdAt) - new Date(b.createdAt),
+			);
+		const lastShot = isPrivateGallery ? screenshots[0] : null;
+
+		return (
+			<div className="cc-root">
+				<header className="cc-topbar">
+					<div className="cc-brand">
+						<span className="cc-brand-mark" aria-hidden="true">
+							∑
+						</span>
+						<span className="cc-brand-name">dcmath</span>
+					</div>
+					<div className="cc-account">
+						<span className="cc-account-text">
+							<span className="cc-account-email">{currentUser?.email}</span>
+							<span className="cc-role">Konto Ucznia</span>
+						</span>
+						<span className="cc-topbar-sep" aria-hidden="true"></span>
+						<button
+							type="button"
+							className="cc-icon-btn"
+							onClick={handleLogout}
+							title="Wyloguj się"
+							aria-label="Wyloguj się"
+						>
+							<svg className="i" viewBox="0 0 24 24">
+								<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+							</svg>
+						</button>
+					</div>
+				</header>
+
+				<main className="cc-main">
+					<div className="cc-board">
+						<section className="cc-hero">
+							<div className="cc-hero-main">
+								<div className="cc-hero-status">
+									<span className="cc-dot-live"></span>
+									<span className="cc-label">Tablica prywatna</span>
+								</div>
+								<h1 className="cc-h1 cc-h1-lg">Moja tablica</h1>
+								<dl className="cc-hero-facts">
+									<div>
+										<dt>Zapisane zajęcia</dt>
+										<dd className="cc-num">
+											{isPrivateGallery ? screenshots.length : "—"}
+										</dd>
+									</div>
+									<div>
+										<dt>Ostatnia lekcja</dt>
+										<dd className="cc-num">
+											{lastShot
+												? `${formatDay(lastShot.createdAt)}, ${new Date(
+														lastShot.createdAt,
+													).toLocaleTimeString("pl-PL", {
+														hour: "2-digit",
+														minute: "2-digit",
+													})}`
+												: "—"}
+										</dd>
+									</div>
+								</dl>
+							</div>
+							<button
+								type="button"
+								className="cc-btn cc-btn-accent cc-btn-xl"
+								onClick={() => navigate(`/room/${currentUser.uid}`)}
+							>
+								Moja Tablica
+								<svg className="i" viewBox="0 0 24 24">
+									<path d="M5 12h14M13 6l6 6-6 6" />
+								</svg>
+							</button>
+						</section>
+						<div className="cc-tray" aria-hidden="true">
+							<i style={{ left: "14%", width: 46, background: "var(--chalk-w)" }}></i>
+							<i style={{ left: "20%", width: 30, background: "var(--chalk-y)" }}></i>
+							<i style={{ left: "72%", width: 34, background: "var(--chalk-b)" }}></i>
+							<i style={{ left: "78%", width: 24, background: "var(--chalk-p)" }}></i>
+						</div>
+					</div>
+
+					{myGroups.length > 0 && (
+						<ul className="cc-hero-groups">
+							{myGroups.map((group) => (
+								<li key={group.id} className="cc-hero-group">
+									<span className="cc-avatar cc-avatar-square">
+										<svg className="i" viewBox="0 0 24 24">
+											<circle cx="9" cy="8" r="3.5" />
+											<path d="M2 20a7 7 0 0 1 14 0M16 4.5a3.5 3.5 0 0 1 0 7M18 13.5a7 7 0 0 1 4 6.5" />
+										</svg>
+									</span>
+									<span className="cc-row-text">
+										<span className="cc-row-title">Grupa: {group.name}</span>
+										<span className="cc-row-sub cc-num">
+											{Object.keys(group.participants || {}).length} uczestników
+										</span>
+									</span>
+									<button
+										type="button"
+										className="cc-btn cc-btn-ghost cc-btn-sm"
+										onClick={() => navigate(`/room/${group.id}`)}
+									>
+										Dołącz
+										<svg className="i" viewBox="0 0 24 24">
+											<path d="M5 12h14M13 6l6 6-6 6" />
+										</svg>
+									</button>
+								</li>
+							))}
+						</ul>
+					)}
+
+					<section className="cc-archive">
+						<header className="cc-section-head">
+							<div>
+								<span className="cc-label">Archiwum</span>
+								<h2 className="cc-h2">Historia zajęć</h2>
+							</div>
+							<div className="cc-subtabs" role="tablist" aria-label="Wybór archiwum">
+								<button
+									type="button"
+									role="tab"
+									aria-selected={isPrivateGallery}
+									className={`cc-subtab ${isPrivateGallery ? "is-active" : ""}`}
+									onClick={() => {
+										setActiveStudentGallery(currentUser.uid);
+										setStudentMonth("all");
+									}}
+								>
+									Moje Prywatne
+								</button>
+								{myGroups.map((group) => (
+									<button
+										key={group.id}
+										type="button"
+										role="tab"
+										aria-selected={activeStudentGallery === group.id}
+										className={`cc-subtab ${activeStudentGallery === group.id ? "is-active" : ""}`}
+										onClick={() => {
+											setActiveStudentGallery(group.id);
+											setStudentMonth("all");
+										}}
+									>
+										{group.name}
+									</button>
+								))}
+							</div>
+						</header>
+
+						{screenshots.length === 0 ? (
+							<div className="cc-empty">
+								<span className="cc-empty-icon" aria-hidden="true"></span>
+								<div>
+									<p className="cc-empty-title">Brak zapisanych zajęć.</p>
+									<p className="cc-empty-text">
+										Zrzuty zapisane na tablicy pojawią się tutaj.
+									</p>
+								</div>
+							</div>
+						) : (
+							<>
+								<div className="cc-filters">
+									<div className="cc-chips" role="tablist" aria-label="Filtr miesięcy">
+										<button
+											type="button"
+											role="tab"
+											aria-selected={studentMonth === "all"}
+											className={`cc-chip ${studentMonth === "all" ? "is-active" : ""}`}
+											onClick={() => setStudentMonth("all")}
+										>
+											Wszystkie{" "}
+											<span className="cc-chip-count cc-num">
+												{screenshots.length}
+											</span>
+										</button>
+										{months.map((m) => (
+											<button
+												key={m.key}
+												type="button"
+												role="tab"
+												aria-selected={studentMonth === m.key}
+												className={`cc-chip ${studentMonth === m.key ? "is-active" : ""}`}
+												onClick={() => setStudentMonth(m.key)}
+											>
+												{m.label}{" "}
+												<span className="cc-chip-count cc-num">{m.count}</span>
+											</button>
+										))}
+									</div>
+									<button
+										type="button"
+										className="cc-btn cc-btn-ghost cc-btn-sm"
+										onClick={() => setStudentSortNewest((v) => !v)}
+									>
+										<svg className="i" viewBox="0 0 24 24">
+											<path d="M7 4v16M3 16l4 4 4-4M14 6h7M14 12h5M14 18h3" />
+										</svg>
+										{studentSortNewest ? "Najnowsze" : "Najstarsze"}
+									</button>
+								</div>
+
+								<div className="cc-gallery">
+									{visibleShots.map((shot, idx) => {
+										const key = monthKey(shot.createdAt);
+										const prev = visibleShots[idx - 1];
+										const showMonth = !prev || monthKey(prev.createdAt) !== key;
+										const chalk = { "--month": chalkFor(key) };
+										const formattedDate = formatDate(shot.createdAt);
+										return (
+											<Fragment key={shot.id}>
+												{showMonth && (
+													<div className="cc-gallery-month" style={chalk}>
+														<span className="cc-label">
+															{formatMonth(shot.createdAt)}
+														</span>
+													</div>
+												)}
+												<div className="cc-gallery-cell" style={chalk}>
+													<article className="cc-shot">
+														<button
+															type="button"
+															className="cc-shot-thumb"
+															onClick={() => openPreview(shot.url)}
+															aria-label={`Otwórz podgląd zrzutu z ${formattedDate}`}
+														>
+															<img
+																src={shot.url}
+																alt="Zrzut tablicy z lekcji"
+																loading="lazy"
+															/>
+														</button>
+														<div className="cc-shot-meta">
+															<div className="cc-shot-date">
+																<span className="cc-shot-day cc-num">
+																	{formatDay(shot.createdAt)}
+																</span>
+																<span className="cc-shot-time cc-num">
+																	{formatWeekdayTime(shot.createdAt)}
+																</span>
+															</div>
+															<div className="cc-shot-actions">
+																<a
+																	href={shot.url}
+																	className="cc-icon-btn"
+																	title="Pobierz"
+																	aria-label="Pobierz"
+																	onClick={(e) =>
+																		handleForceDownload(shot.url, formattedDate, e)
+																	}
+																>
+																	<svg className="i" viewBox="0 0 24 24">
+																		<path d="M12 3v12M7 10l5 5 5-5M4 21h16" />
+																	</svg>
+																</a>
+															</div>
+														</div>
+													</article>
+												</div>
+											</Fragment>
+										);
+									})}
+								</div>
+							</>
+						)}
+					</section>
+				</main>
+			</div>
+		);
+	};
+
+	if (!isTutor) {
+		return (
+			<>
+				{renderStudent()}
+				{previewModal}
+			</>
+		);
+	}
 
 	return (
 		<>
@@ -836,45 +1228,7 @@ const Dashboard = () => {
 				</main>
 			</div>
 
-			{previewImage && (
-				<div className="preview-modal-overlay" onClick={closePreview}>
-					<div
-						className="preview-modal-content"
-						onClick={(e) => e.stopPropagation()}
-					>
-						<div className="preview-toolbar">
-							<span className="zoom-level">
-								Skala: {Math.round(zoomScale * 100)}%
-							</span>
-							<button
-								onClick={handleZoomOut}
-								className="btn-zoom"
-								title="Oddal"
-							>
-								➖
-							</button>
-							<button
-								onClick={handleZoomIn}
-								className="btn-zoom"
-								title="Przybliż"
-							>
-								➕
-							</button>
-							<button onClick={closePreview} className="btn-close-modal">
-								Zamknij
-							</button>
-						</div>
-						<div className="preview-image-container">
-							<img
-								src={previewImage}
-								alt="Podgląd"
-								style={{ width: `${zoomScale * 100}%`, height: "auto" }}
-								className="preview-img"
-							/>
-						</div>
-					</div>
-				</div>
-			)}
+			{previewModal}
 		</>
 	);
 };
