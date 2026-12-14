@@ -1,9 +1,10 @@
-import { useState, useEffect, Fragment } from "react";
+import { useState, useEffect, useRef, Fragment } from "react";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "firebase/auth";
 import {
 	ref as dbRef,
 	onValue,
+	get,
 	set,
 	remove,
 	update,
@@ -16,8 +17,38 @@ import "./Dashboard.css";
 import "./StudentPanel.css";
 import "./TutorPanel.css";
 import Swal from "sweetalert2";
+import { ensureThumbs, preloadImages, useThumbSrc } from "../utils/thumbnails";
 
 const TUTOR_EMAIL = "dawidchrzaszcz64@gmail.com";
+
+// ile pierwszych miniatur ładować od razu (reszta – leniwie przy przewijaniu)
+const EAGER_THUMBS = 8;
+
+const toSortedShots = (data) =>
+	data
+		? Object.keys(data)
+				.map((key) => ({ id: key, ...data[key] }))
+				.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+		: [];
+
+// Miniatura w galerii: mały plik zamiast pełnego zrzutu (patrz utils/thumbnails.js)
+const ShotThumb = ({ shot, roomId }) => {
+	const src = useThumbSrc(shot, roomId);
+	if (!src) return null;
+	return (
+		<img
+			src={src}
+			alt="Zrzut tablicy z lekcji"
+			loading="lazy"
+			decoding="async"
+		/>
+	);
+};
+
+const idle = (fn) =>
+	"requestIdleCallback" in window
+		? window.requestIdleCallback(fn, { timeout: 3000 })
+		: setTimeout(fn, 300);
 
 const Dashboard = () => {
 	const navigate = useNavigate();
@@ -42,6 +73,11 @@ const Dashboard = () => {
 	const [tutorMonth, setTutorMonth] = useState("all");
 	const [tutorSortNewest, setTutorSortNewest] = useState(true);
 	const isTutor = currentUser?.email === TUTOR_EMAIL;
+	const galleryRoomId = isTutor
+		? selectedStudent?.uid
+		: activeStudentGallery || currentUser?.uid;
+	// uid pokoju -> ostatnio pobrana lista zrzutów (natychmiastowe przełączanie uczniów)
+	const shotsCacheRef = useRef(new Map());
 
 	useEffect(() => {
 		if (currentUser && !isTutor) {
@@ -78,17 +114,16 @@ const Dashboard = () => {
 			return;
 		}
 
+		// pokaż od razu to, co już mamy w pamięci (np. z wcześniejszego prefetchu)
+		setScreenshots(shotsCacheRef.current.get(targetUid) || []);
+
 		const screenshotsDbRef = dbRef(database, `rooms/${targetUid}/screenshots`);
 		const unsubscribe = onValue(screenshotsDbRef, (snapshot) => {
-			const data = snapshot.val();
-			if (data) {
-				const loadedScreenshots = Object.keys(data)
-					.map((key) => ({ id: key, ...data[key] }))
-					.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-				setScreenshots(loadedScreenshots);
-			} else {
-				setScreenshots([]);
-			}
+			const loadedScreenshots = toSortedShots(snapshot.val());
+			shotsCacheRef.current.set(targetUid, loadedScreenshots);
+			setScreenshots(loadedScreenshots);
+			// stare zrzuty bez miniatury – utwórz ją raz, w tle
+			ensureThumbs(targetUid, loadedScreenshots, { urgent: true });
 		});
 
 		return () => unsubscribe();
@@ -116,6 +151,52 @@ const Dashboard = () => {
 
 		return () => unsubscribe();
 	}, [currentUser, isTutor]);
+
+	// Po zalogowaniu w tle pobieramy listy zrzutów i pierwsze miniatury
+	// (nauczyciel: wszyscy uczniowie i grupy, uczeń: jego grupy),
+	// żeby po kliknięciu galeria była już gotowa.
+	useEffect(() => {
+		if (!currentUser) return;
+		let roomIds;
+		if (isTutor) {
+			roomIds = [
+				...students.filter((s) => s.isApproved).map((s) => s.uid),
+				...groups.map((g) => g.id),
+			];
+		} else {
+			roomIds = [
+				currentUser.uid,
+				...groups
+					.filter((g) => g.participants && g.participants[currentUser.uid])
+					.map((g) => g.id),
+			];
+		}
+		let cancelled = false;
+		const pending = roomIds.filter((id) => !shotsCacheRef.current.has(id));
+		const next = () => {
+			if (cancelled || pending.length === 0) return;
+			const roomId = pending.shift();
+			get(dbRef(database, `rooms/${roomId}/screenshots`))
+				.then((snap) => {
+					if (cancelled) return;
+					const shots = toSortedShots(snap.val());
+					if (!shotsCacheRef.current.has(roomId)) {
+						shotsCacheRef.current.set(roomId, shots);
+					}
+					const first = shots.slice(0, EAGER_THUMBS);
+					// gotowe miniatury – tylko je pobieramy na zapas (małe pliki)
+					preloadImages(first.map((s) => s.thumbUrl).filter(Boolean));
+					// stare zrzuty bez miniatury – zrób ją w tle (raz na zawsze)
+					ensureThumbs(roomId, first);
+				})
+				.catch(() => {})
+				.finally(() => idle(next));
+		};
+		idle(next);
+		return () => {
+			cancelled = true;
+		};
+	}, [currentUser, isTutor, students, groups]);
 
 	const handleLogout = async () => {
 		try {
@@ -199,7 +280,7 @@ const Dashboard = () => {
 		});
 	};
 
-	const handleDeleteLesson = async (shotId, shotUrl) => {
+	const handleDeleteLesson = async (shotId, shotUrl, thumbUrl) => {
 		Swal.fire({
 			title: "Usuwanie zrzutu",
 			text: "Czy trwale usunąć zrzut ekranu z historii?",
@@ -221,6 +302,9 @@ const Dashboard = () => {
 					await remove(shotDbRef);
 					const shotStorageRef = storageRef(storage, shotUrl);
 					await deleteObject(shotStorageRef);
+					if (thumbUrl) {
+						await deleteObject(storageRef(storage, thumbUrl)).catch(() => {});
+					}
 					Swal.fire({
 						toast: true,
 						position: "top-end",
@@ -620,11 +704,7 @@ const Dashboard = () => {
 															onClick={() => openPreview(shot.url)}
 															aria-label={`Otwórz podgląd zrzutu z ${formattedDate}`}
 														>
-															<img
-																src={shot.url}
-																alt="Zrzut tablicy z lekcji"
-																loading="lazy"
-															/>
+															<ShotThumb shot={shot} roomId={galleryRoomId} />
 														</button>
 														<div className="cc-shot-meta">
 															<div className="cc-shot-date">
@@ -899,11 +979,7 @@ const Dashboard = () => {
 													onClick={() => openPreview(shot.url)}
 													aria-label={`Otwórz podgląd zrzutu z ${formattedDate}`}
 												>
-													<img
-														src={shot.url}
-														alt="Zrzut tablicy z lekcji"
-														loading="lazy"
-													/>
+													<ShotThumb shot={shot} roomId={galleryRoomId} />
 												</button>
 												<div className="cc-shot-meta">
 													<div className="cc-shot-date">
@@ -931,7 +1007,9 @@ const Dashboard = () => {
 															className="cc-icon-btn cc-icon-btn-danger"
 															title="Usuń"
 															aria-label="Usuń"
-															onClick={() => handleDeleteLesson(shot.id, shot.url)}
+															onClick={() =>
+																handleDeleteLesson(shot.id, shot.url, shot.thumbUrl)
+															}
 														>
 															{ICONS.trash}
 														</button>

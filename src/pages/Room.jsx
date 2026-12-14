@@ -29,6 +29,12 @@ import {
 	getDownloadURL,
 } from "firebase/storage";
 import { database, storage } from "../firebase";
+import {
+	THUMB_MAX_WIDTH,
+	LONG_CACHE,
+	encodeThumb,
+	uploadThumb,
+} from "../utils/thumbnails";
 import { useAuth } from "../context/AuthContext";
 import { useRoomCollection } from "../hooks/useRoomCollection";
 import {
@@ -2740,6 +2746,20 @@ const Room = () => {
 				pixelRatio: 2,
 			});
 
+			// mała miniatura do galerii (ten sam kadr, ~640 px szerokości)
+			let thumbCanvas = null;
+			try {
+				thumbCanvas = stage.toCanvas({
+					x: minX,
+					y: minY,
+					width: bWidth,
+					height: bHeight,
+					pixelRatio: Math.min(2, THUMB_MAX_WIDTH / bWidth),
+				});
+			} catch (thumbErr) {
+				console.warn("Nie udało się przygotować miniatury:", thumbErr);
+			}
+
 			hiddenNodes.forEach((n) => n.visible(false));
 			hiddenNodes = [];
 			stage.scale({ x: oldScaleX, y: oldScaleY });
@@ -2753,13 +2773,29 @@ const Room = () => {
 				storage,
 				`rooms/${roomId}/screenshots/board_${timestamp}.png`,
 			);
-			await uploadString(imageRef, dataUrl, "data_url");
+			const thumbPromise = thumbCanvas
+				? encodeThumb(thumbCanvas)
+						.then((blob) =>
+							blob
+								? uploadThumb(roomId, `board_${timestamp}_thumb`, blob)
+								: null,
+						)
+						.catch((thumbErr) => {
+							console.warn("Nie udało się zapisać miniatury:", thumbErr);
+							return null;
+						})
+				: Promise.resolve(null);
+			await uploadString(imageRef, dataUrl, "data_url", {
+				cacheControl: LONG_CACHE,
+			});
 			const downloadUrl = await getDownloadURL(imageRef);
+			const thumbUrl = await thumbPromise;
 
 			const screenshotsDbRef = dbRef(database, `rooms/${roomId}/screenshots`);
 
 			await push(screenshotsDbRef, {
 				url: downloadUrl,
+				...(thumbUrl ? { thumbUrl } : {}),
 				createdAt: clickedAt,
 			});
 
