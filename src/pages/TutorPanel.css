@@ -1,0 +1,87 @@
+/* Panel nauczyciela: ten sam motyw "granatowa tablica" co panel ucznia.
+   Bazowe klasy (.cc-root, .cc-topbar, .cc-hero, .cc-chip, .cc-shot...) są w StudentPanel.css,
+   tutaj tylko elementy specyficzne dla prowadzącego (prefiks tp-). */
+
+/* ---------- Zakładki narzędzi ---------- */
+.cc-root .tp-tabs{display:inline-flex;margin:8px 0 24px}
+.cc-root .tp-tab-badge{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;
+  background:var(--chalk-p);color:var(--board);font-size:12px;font-weight:800}
+
+/* ---------- Układ galerii: lista + treść ---------- */
+.cc-root .tp-layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:24px;align-items:start}
+.cc-root .tp-sidebar{position:sticky;top:16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  padding:18px 12px 14px;max-height:calc(100vh - 32px);overflow-y:auto}
+.cc-root .tp-sidebar > .cc-label{display:block;padding:0 8px;margin-bottom:8px}
+.cc-root .tp-sidebar .tp-list-label{margin-top:18px}
+.cc-root .tp-list{list-style:none;display:flex;flex-direction:column;gap:2px}
+.cc-root .tp-list-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;
+  border-radius:10px;padding:6px 10px 6px 6px;color:var(--text-2);transition:background .15s,color .15s}
+.cc-root .tp-list-item .cc-avatar{width:34px;height:34px}
+.cc-root .tp-list-item .cc-row-title{font-weight:600;font-size:15px;min-width:0}
+.cc-root .tp-list-item:hover{background:var(--surface-2);color:var(--text)}
+.cc-root .tp-list-item.is-active{background:var(--surface-2);color:var(--text);box-shadow:inset 3px 0 0 var(--chalk-y)}
+.cc-root .tp-list-item.is-active .cc-avatar{background:var(--board);color:var(--chalk-y)}
+.cc-root .tp-list-empty{padding:4px 8px}
+
+.cc-root .tp-content{min-width:0}
+.cc-root .tp-target{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--radius);padding:18px 18px 18px 20px;margin-bottom:22px}
+.cc-root .tp-target .cc-avatar{width:48px;height:48px;color:var(--chalk-y)}
+.cc-root .tp-target .cc-row-text{min-width:200px}
+.cc-root .tp-target-name{margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-root .tp-gallery{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))}
+
+/* ---------- Karty (konta, grupy) ---------- */
+.cc-root .tp-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:28px}
+.cc-root .tp-card-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.cc-root .tp-card-head .cc-row-sub{margin-top:4px;max-width:620px}
+.cc-root .tp-muted{color:var(--muted);font-weight:600}
+
+.cc-root .tp-users{list-style:none;display:flex;flex-direction:column;gap:8px}
+.cc-root .tp-user{display:flex;align-items:center;gap:14px;background:var(--board);border:1px solid var(--line);border-radius:12px;padding:10px 12px 10px 14px;flex-wrap:wrap}
+.cc-root .tp-user .cc-row-text{min-width:180px}
+.cc-root .tp-user-actions{display:flex;gap:8px}
+.cc-root .tp-badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid}
+.cc-root .tp-badge.is-approved{color:var(--chalk-g);border-color:rgba(181,216,168,.35);background:rgba(181,216,168,.08)}
+.cc-root .tp-badge.is-pending{color:var(--chalk-y);border-color:rgba(236,217,138,.35);background:rgba(236,217,138,.08)}
+.cc-root .tp-btn-danger{background:transparent;border-color:rgba(232,138,132,.4);color:var(--danger)}
+.cc-root .tp-btn-danger:hover{background:rgba(232,138,132,.1);border-color:var(--danger)}
+.cc-root .tp-empty-sm{padding:24px 28px}
+
+/* ---------- Kreator grup ---------- */
+.cc-root .tp-field{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
+.cc-root .tp-field-label{font-size:13px;font-weight:600;color:var(--text-2)}
+.cc-root .tp-input{background:rgba(9,14,24,.6);border:1px solid var(--line-2);padding:13px 16px;border-radius:10px;color:var(--text);
+  font:inherit;font-size:1rem;outline:none;transition:border-color .2s,box-shadow .2s}
+.cc-root .tp-input::placeholder{color:var(--muted)}
+.cc-root .tp-input:focus{border-color:var(--chalk-y);box-shadow:0 0 0 3px rgba(236,217,138,.15)}
+.cc-root .tp-checklist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:6px;
+  background:var(--board);border:1px solid var(--line);border-radius:12px;padding:10px;max-height:260px;overflow-y:auto}
+.cc-root .tp-checklist-empty{padding:6px}
+.cc-root .tp-check{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;cursor:pointer;color:var(--text-2);transition:background .15s,color .15s}
+.cc-root .tp-check:hover{background:var(--surface-2);color:var(--text)}
+.cc-root .tp-check.is-checked{background:var(--surface-2);color:var(--text)}
+.cc-root .tp-check input{width:18px;height:18px;accent-color:var(--chalk-g);flex:none}
+.cc-root .tp-check-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-root .tp-btn-wide{width:100%;justify-content:center}
+
+@media (max-width:820px){
+  .cc-root .tp-layout{grid-template-columns:1fr}
+  .cc-root .tp-sidebar{position:static;max-height:none}
+  .cc-root .tp-tabs{display:flex}
+  .cc-root .tp-card{padding:20px}
+  .cc-root .tp-user-actions{width:100%}
+  .cc-root .tp-user-actions .cc-btn{flex:1;justify-content:center}
+}
+
+/* ---------- Podgląd zrzutu (wspólny dla ucznia i nauczyciela) ---------- */
+.preview-modal-overlay{background:rgba(5,8,14,.82) !important;backdrop-filter:blur(6px)}
+.preview-modal-content{background:#111a2b !important;border:1px solid #1f2b44 !important;border-radius:14px !important;
+  font-family:"Manrope",system-ui,sans-serif}
+.preview-toolbar{border-bottom:1px solid #1f2b44 !important;background:transparent !important}
+.preview-toolbar .zoom-level{color:#a4afc3 !important;font-weight:600}
+.preview-toolbar .btn-zoom{background:transparent !important;border:1px solid #2c3a58 !important;color:#e8ecf3 !important;border-radius:10px !important}
+.preview-toolbar .btn-zoom:hover{border-color:#a4afc3 !important}
+.preview-toolbar .btn-close-modal{background:#f1ede3 !important;color:#0d1320 !important;border:0 !important;border-radius:10px !important;font-weight:700 !important}
+.preview-toolbar .btn-close-modal:hover{background:#fff !important}
+.preview-image-container{background:#0d1320 !important}

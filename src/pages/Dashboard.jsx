@@ -11,10 +11,10 @@ import {
 } from "firebase/database";
 import { ref as storageRef, deleteObject, listAll } from "firebase/storage";
 import { auth, database, storage } from "../firebase";
-import MathBackground from "../components/MathBackground";
 import { useAuth } from "../context/AuthContext";
 import "./Dashboard.css";
 import "./StudentPanel.css";
+import "./TutorPanel.css";
 import Swal from "sweetalert2";
 
 const TUTOR_EMAIL = "dawidchrzaszcz64@gmail.com";
@@ -39,6 +39,8 @@ const Dashboard = () => {
 	const [activeStudentGallery, setActiveStudentGallery] = useState(null);
 	const [studentMonth, setStudentMonth] = useState("all");
 	const [studentSortNewest, setStudentSortNewest] = useState(true);
+	const [tutorMonth, setTutorMonth] = useState("all");
+	const [tutorSortNewest, setTutorSortNewest] = useState(true);
 	const isTutor = currentUser?.email === TUTOR_EMAIL;
 
 	useEffect(() => {
@@ -275,155 +277,6 @@ const Dashboard = () => {
 	};
 	const handleZoomIn = () => setZoomScale((prev) => Math.min(prev + 0.5, 4));
 	const handleZoomOut = () => setZoomScale((prev) => Math.max(prev - 0.5, 0.5));
-
-	const renderGallery = () => {
-		if (screenshots.length === 0)
-			return (
-				<div className="gallery-placeholder">
-					<p>Brak zapisanych zajęć.</p>
-				</div>
-			);
-		return (
-			<div className="gallery-grid">
-				{screenshots.map((shot) => {
-					const formattedDate = formatDate(shot.createdAt);
-					return (
-						<div key={shot.id} className="gallery-card">
-							<div
-								className="gallery-image-wrapper"
-								onClick={() => openPreview(shot.url)}
-							>
-								<img
-									src={shot.url}
-									alt="Zrzut tablicy z lekcji"
-									loading="lazy"
-								/>
-								<div className="gallery-image-overlay">
-									<span>🔍 Kliknij, aby powiększyć</span>
-								</div>
-							</div>
-							<div className="gallery-info">
-								<span>{formattedDate}</span>
-								<div className="gallery-actions">
-									<button
-										onClick={() => openPreview(shot.url)}
-										className="btn-action btn-preview"
-									>
-										Podgląd
-									</button>
-									<a
-										href={shot.url}
-										onClick={(e) =>
-											handleForceDownload(shot.url, formattedDate, e)
-										}
-										className="btn-action btn-download"
-									>
-										Pobierz
-									</a>
-									{isTutor && (
-										<button
-											onClick={() => handleDeleteLesson(shot.id, shot.url)}
-											className="btn-action btn-delete"
-										>
-											Usuń
-										</button>
-									)}
-								</div>
-							</div>
-						</div>
-					);
-				})}
-			</div>
-		);
-	};
-
-	const renderManagementTable = () => {
-		const filteredStudents = students.filter((s) =>
-			managementFilter === "pending" ? !s.isApproved : s.isApproved,
-		);
-
-		return (
-			<div className="management-container">
-				<div
-					className="management-tabs"
-					style={{ display: "flex", gap: "10px", marginBottom: "20px" }}
-				>
-					<button
-						className={`btn-filter ${managementFilter === "pending" ? "active" : ""}`}
-						onClick={() => setManagementFilter("pending")}
-					>
-						Oczekujący ({students.filter((s) => !s.isApproved).length})
-					</button>
-					<button
-						className={`btn-filter ${managementFilter === "approved" ? "active" : ""}`}
-						onClick={() => setManagementFilter("approved")}
-					>
-						Zatwierdzeni ({students.filter((s) => s.isApproved).length})
-					</button>
-				</div>
-
-				<div className="table-responsive">
-					<table className="users-table">
-						<thead>
-							<tr>
-								<th>Imię</th>
-								<th>Email</th>
-								<th>Status</th>
-								<th>Akcja</th>
-							</tr>
-						</thead>
-						<tbody>
-							{filteredStudents.length === 0 ? (
-								<tr>
-									<td colSpan="4" className="empty-state">
-										{managementFilter === "pending"
-											? "Brak oczekujących uczniów."
-											: "Brak zatwierdzonych uczniów."}
-									</td>
-								</tr>
-							) : (
-								filteredStudents.map((student) => {
-									return (
-										<tr key={student.uid}>
-											<td className="fw-bold">
-												{student.name || "Brak imienia"}
-											</td>
-											<td>{student.email}</td>
-											<td>
-												<span
-													className={`status-badge ${student.isApproved ? "approved" : "pending"}`}
-												>
-													{student.isApproved ? "Zatwierdzony" : "Oczekujący"}
-												</span>
-											</td>
-											<td>
-												<div style={{ display: "flex", gap: "8px" }}>
-													<button
-														onClick={() =>
-															toggleApproval(student.uid, student.isApproved)
-														}
-														className={`btn-action ${student.isApproved ? "btn-block" : "btn-approve"}`}
-													>
-														{student.isApproved ? "Zablokuj" : "Zatwierdź"}
-													</button>
-													<button
-														onClick={() => deleteStudent(student.uid)}
-														className="btn-action btn-delete"
-													>
-														Odrzuć
-													</button>
-												</div>
-											</td>
-										</tr>
-									);
-								})
-							)}
-						</tbody>
-					</table>
-				</div>
-			</div>
-		);
-	};
 
 	const previewModal = (
 		<>
@@ -812,429 +665,589 @@ const Dashboard = () => {
 		);
 	};
 
-	if (!isTutor) {
+
+	// ---------- Panel nauczyciela: ten sam motyw "granatowa tablica" ----------
+	const ICONS = {
+		user: (
+			<svg className="i" viewBox="0 0 24 24">
+				<circle cx="12" cy="8" r="4" />
+				<path d="M4 21a8 8 0 0 1 16 0" />
+			</svg>
+		),
+		group: (
+			<svg className="i" viewBox="0 0 24 24">
+				<circle cx="9" cy="8" r="3.5" />
+				<path d="M2 20a7 7 0 0 1 14 0M16 4.5a3.5 3.5 0 0 1 0 7M18 13.5a7 7 0 0 1 4 6.5" />
+			</svg>
+		),
+		arrow: (
+			<svg className="i" viewBox="0 0 24 24">
+				<path d="M5 12h14M13 6l6 6-6 6" />
+			</svg>
+		),
+		logout: (
+			<svg className="i" viewBox="0 0 24 24">
+				<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+			</svg>
+		),
+		download: (
+			<svg className="i" viewBox="0 0 24 24">
+				<path d="M12 3v12M7 10l5 5 5-5M4 21h16" />
+			</svg>
+		),
+		trash: (
+			<svg className="i" viewBox="0 0 24 24">
+				<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" />
+			</svg>
+		),
+		sort: (
+			<svg className="i" viewBox="0 0 24 24">
+				<path d="M7 4v16M3 16l4 4 4-4M14 6h7M14 12h5M14 18h3" />
+			</svg>
+		),
+		images: (
+			<svg className="i" viewBox="0 0 24 24">
+				<rect x="3" y="5" width="18" height="14" rx="2" />
+				<path d="M3 16l5-5 4 4 3-3 6 6" />
+			</svg>
+		),
+		plus: (
+			<svg className="i" viewBox="0 0 24 24">
+				<path d="M12 5v14M5 12h14" />
+			</svg>
+		),
+	};
+
+	const selectTutorTarget = (target) => {
+		setSelectedStudent(target);
+		setTutorMonth("all");
+	};
+
+	const createGroup = async () => {
+		if (!groupName.trim() || selectedForGroup.length === 0) {
+			Swal.fire({
+				toast: true,
+				position: "top-end",
+				icon: "warning",
+				title: "Podaj nazwę i wybierz uczniów.",
+				showConfirmButton: false,
+				timer: 4000,
+			});
+			return;
+		}
+		const newGroupId = push(dbRef(database, "dummy")).key;
+		const participants = {};
+		selectedForGroup.forEach((uid) => (participants[uid] = true));
+
+		await set(dbRef(database, `groups/${newGroupId}`), {
+			name: groupName,
+			participants,
+		});
+
+		setGroupName("");
+		setSelectedForGroup([]);
+		Swal.fire({
+			toast: true,
+			position: "top-end",
+			icon: "success",
+			title: "Grupa utworzona!",
+			showConfirmButton: false,
+			timer: 4000,
+		});
+	};
+
+	const renderTutorGallery = () => {
+		if (!selectedStudent) {
+			return (
+				<div className="cc-empty">
+					<span className="cc-empty-icon" aria-hidden="true"></span>
+					<div>
+						<p className="cc-empty-title">Galerie uczniów i grup</p>
+						<p className="cc-empty-text">
+							Wybierz ucznia lub grupę z listy po lewej stronie, aby wyświetlić
+							zrzuty ekranu i dołączyć do pokoju.
+						</p>
+					</div>
+				</div>
+			);
+		}
+
+		const months = [];
+		screenshots.forEach((shot) => {
+			const key = monthKey(shot.createdAt);
+			const found = months.find((m) => m.key === key);
+			if (found) found.count += 1;
+			else months.push({ key, label: formatMonth(shot.createdAt), count: 1 });
+		});
+		const chalkFor = (key) =>
+			MONTH_CHALKS[
+				Math.max(0, months.findIndex((m) => m.key === key)) %
+					MONTH_CHALKS.length
+			];
+		const visibleShots = screenshots
+			.filter(
+				(shot) => tutorMonth === "all" || monthKey(shot.createdAt) === tutorMonth,
+			)
+			.slice()
+			.sort((a, b) =>
+				tutorSortNewest
+					? new Date(b.createdAt) - new Date(a.createdAt)
+					: new Date(a.createdAt) - new Date(b.createdAt),
+			);
+
 		return (
 			<>
-				{renderStudent()}
-				{previewModal}
-			</>
-		);
-	}
-
-	return (
-		<>
-			<MathBackground />
-			<div className="dashboard-container">
-				<header className="dashboard-header">
-					<div className="user-info">
-						<span className="user-email">{currentUser?.email}</span>
-						<span className="user-role">
-							{isTutor ? "Konto Prowadzącego" : "Konto Ucznia"}
+				<div className="tp-target">
+					<span
+						className={`cc-avatar ${selectedStudent.isGroup ? "cc-avatar-square" : ""}`}
+					>
+						{selectedStudent.isGroup ? ICONS.group : ICONS.user}
+					</span>
+					<div className="cc-row-text">
+						<span className="cc-label">
+							{selectedStudent.isGroup ? "Grupa" : "Uczeń"}
+						</span>
+						<h2 className="cc-h2 tp-target-name">
+							{selectedStudent.name || selectedStudent.email}
+						</h2>
+						<span className="cc-row-sub">
+							Przeglądaj historię lekcji lub dołącz do aktywnej tablicy{" "}
+							{selectedStudent.isGroup ? "grupy" : "ucznia"}.
 						</span>
 					</div>
-					<button onClick={handleLogout} className="btn-logout">
-						Wyloguj się
+					<button
+						type="button"
+						className="cc-btn cc-btn-accent"
+						onClick={() => navigate(`/room/${selectedStudent.uid}`)}
+					>
+						Rozpocznij lekcję
+						{ICONS.arrow}
 					</button>
+				</div>
+
+				{screenshots.length === 0 ? (
+					<div className="cc-empty">
+						<span className="cc-empty-icon" aria-hidden="true"></span>
+						<div>
+							<p className="cc-empty-title">Brak zapisanych zajęć.</p>
+							<p className="cc-empty-text">
+								Zrzuty zapisane na tablicy pojawią się tutaj.
+							</p>
+						</div>
+					</div>
+				) : (
+					<>
+						<div className="cc-filters">
+							<div className="cc-chips" role="tablist" aria-label="Filtr miesięcy">
+								<button
+									type="button"
+									role="tab"
+									aria-selected={tutorMonth === "all"}
+									className={`cc-chip ${tutorMonth === "all" ? "is-active" : ""}`}
+									onClick={() => setTutorMonth("all")}
+								>
+									Wszystkie{" "}
+									<span className="cc-chip-count cc-num">
+										{screenshots.length}
+									</span>
+								</button>
+								{months.map((m) => (
+									<button
+										key={m.key}
+										type="button"
+										role="tab"
+										aria-selected={tutorMonth === m.key}
+										className={`cc-chip ${tutorMonth === m.key ? "is-active" : ""}`}
+										onClick={() => setTutorMonth(m.key)}
+									>
+										{m.label}{" "}
+										<span className="cc-chip-count cc-num">{m.count}</span>
+									</button>
+								))}
+							</div>
+							<button
+								type="button"
+								className="cc-btn cc-btn-ghost cc-btn-sm"
+								onClick={() => setTutorSortNewest((v) => !v)}
+							>
+								{ICONS.sort}
+								{tutorSortNewest ? "Najnowsze" : "Najstarsze"}
+							</button>
+						</div>
+
+						<div className="cc-gallery tp-gallery">
+							{visibleShots.map((shot, idx) => {
+								const key = monthKey(shot.createdAt);
+								const prev = visibleShots[idx - 1];
+								const showMonth = !prev || monthKey(prev.createdAt) !== key;
+								const chalk = { "--month": chalkFor(key) };
+								const formattedDate = formatDate(shot.createdAt);
+								return (
+									<Fragment key={shot.id}>
+										{showMonth && (
+											<div className="cc-gallery-month" style={chalk}>
+												<span className="cc-label">
+													{formatMonth(shot.createdAt)}
+												</span>
+											</div>
+										)}
+										<div className="cc-gallery-cell" style={chalk}>
+											<article className="cc-shot">
+												<button
+													type="button"
+													className="cc-shot-thumb"
+													onClick={() => openPreview(shot.url)}
+													aria-label={`Otwórz podgląd zrzutu z ${formattedDate}`}
+												>
+													<img
+														src={shot.url}
+														alt="Zrzut tablicy z lekcji"
+														loading="lazy"
+													/>
+												</button>
+												<div className="cc-shot-meta">
+													<div className="cc-shot-date">
+														<span className="cc-shot-day cc-num">
+															{formatDay(shot.createdAt)}
+														</span>
+														<span className="cc-shot-time cc-num">
+															{formatWeekdayTime(shot.createdAt)}
+														</span>
+													</div>
+													<div className="cc-shot-actions">
+														<a
+															href={shot.url}
+															className="cc-icon-btn"
+															title="Pobierz"
+															aria-label="Pobierz"
+															onClick={(e) =>
+																handleForceDownload(shot.url, formattedDate, e)
+															}
+														>
+															{ICONS.download}
+														</a>
+														<button
+															type="button"
+															className="cc-icon-btn cc-icon-btn-danger"
+															title="Usuń"
+															aria-label="Usuń"
+															onClick={() => handleDeleteLesson(shot.id, shot.url)}
+														>
+															{ICONS.trash}
+														</button>
+													</div>
+												</div>
+											</article>
+										</div>
+									</Fragment>
+								);
+							})}
+						</div>
+					</>
+				)}
+			</>
+		);
+	};
+
+	const renderTutorManagement = () => {
+		const pendingCount = students.filter((s) => !s.isApproved).length;
+		const approvedCount = students.filter((s) => s.isApproved).length;
+		const filteredStudents = students.filter((s) =>
+			managementFilter === "pending" ? !s.isApproved : s.isApproved,
+		);
+
+		return (
+			<div className="tp-card">
+				<div className="tp-card-head">
+					<div>
+						<span className="cc-label">Konta</span>
+						<h2 className="cc-h2">Zarządzanie kontami uczniów</h2>
+						<p className="cc-row-sub">
+							Zatwierdzaj nowych uczniów, aby dać im dostęp do tablicy.
+						</p>
+					</div>
+					<div className="cc-chips" role="tablist" aria-label="Filtr kont">
+						<button
+							type="button"
+							role="tab"
+							aria-selected={managementFilter === "pending"}
+							className={`cc-chip ${managementFilter === "pending" ? "is-active" : ""}`}
+							onClick={() => setManagementFilter("pending")}
+						>
+							Oczekujący{" "}
+							<span className="cc-chip-count cc-num">{pendingCount}</span>
+						</button>
+						<button
+							type="button"
+							role="tab"
+							aria-selected={managementFilter === "approved"}
+							className={`cc-chip ${managementFilter === "approved" ? "is-active" : ""}`}
+							onClick={() => setManagementFilter("approved")}
+						>
+							Zatwierdzeni{" "}
+							<span className="cc-chip-count cc-num">{approvedCount}</span>
+						</button>
+					</div>
+				</div>
+
+				{filteredStudents.length === 0 ? (
+					<div className="cc-empty tp-empty-sm">
+						<span className="cc-empty-icon" aria-hidden="true"></span>
+						<p className="cc-empty-title">
+							{managementFilter === "pending"
+								? "Brak oczekujących uczniów."
+								: "Brak zatwierdzonych uczniów."}
+						</p>
+					</div>
+				) : (
+					<ul className="tp-users">
+						{filteredStudents.map((student) => (
+							<li key={student.uid} className="tp-user">
+								<span className="cc-avatar">{ICONS.user}</span>
+								<span className="cc-row-text">
+									<span className="cc-row-title">
+										{student.name || "Brak imienia"}
+									</span>
+									<span className="cc-row-sub">{student.email}</span>
+								</span>
+								<span
+									className={`tp-badge ${student.isApproved ? "is-approved" : "is-pending"}`}
+								>
+									{student.isApproved ? "Zatwierdzony" : "Oczekujący"}
+								</span>
+								<span className="tp-user-actions">
+									<button
+										type="button"
+										onClick={() =>
+											toggleApproval(student.uid, student.isApproved)
+										}
+										className={`cc-btn cc-btn-sm ${student.isApproved ? "cc-btn-ghost" : "cc-btn-accent"}`}
+									>
+										{student.isApproved ? "Zablokuj" : "Zatwierdź"}
+									</button>
+									<button
+										type="button"
+										onClick={() => deleteStudent(student.uid)}
+										className="cc-btn cc-btn-sm tp-btn-danger"
+									>
+										Odrzuć
+									</button>
+								</span>
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+		);
+	};
+
+	const renderTutorGroups = () => {
+		const approved = students.filter((s) => s.isApproved);
+		return (
+			<div className="tp-card">
+				<div className="tp-card-head">
+					<div>
+						<span className="cc-label">Grupy</span>
+						<h2 className="cc-h2">Kreator grup</h2>
+						<p className="cc-row-sub">
+							Utwórz wspólną tablicę. Uczniowie w tej grupie zobaczą przycisk
+							dołączenia, a ich zrzuty wpadną do jednego, wspólnego folderu.
+						</p>
+					</div>
+				</div>
+
+				<label className="tp-field">
+					<span className="tp-field-label">Nazwa grupy</span>
+					<input
+						type="text"
+						className="tp-input"
+						placeholder="np. Klasa 8a - Wtorek 16:00"
+						value={groupName}
+						onChange={(e) => setGroupName(e.target.value)}
+					/>
+				</label>
+
+				<div className="tp-field">
+					<span className="tp-field-label">
+						Uczniowie{" "}
+						<span className="cc-num tp-muted">
+							({selectedForGroup.length} wybranych)
+						</span>
+					</span>
+					<div className="tp-checklist">
+						{approved.length === 0 && (
+							<p className="cc-row-sub tp-checklist-empty">
+								Brak zatwierdzonych uczniów.
+							</p>
+						)}
+						{approved.map((student) => {
+							const checked = selectedForGroup.includes(student.uid);
+							return (
+								<label
+									key={student.uid}
+									className={`tp-check ${checked ? "is-checked" : ""}`}
+								>
+									<input
+										type="checkbox"
+										checked={checked}
+										onChange={(e) => {
+											if (e.target.checked)
+												setSelectedForGroup((prev) => [...prev, student.uid]);
+											else
+												setSelectedForGroup((prev) =>
+													prev.filter((id) => id !== student.uid),
+												);
+										}}
+									/>
+									<span className="tp-check-name">
+										{student.name || student.email}
+									</span>
+								</label>
+							);
+						})}
+					</div>
+				</div>
+
+				<button
+					type="button"
+					onClick={createGroup}
+					className="cc-btn cc-btn-accent tp-btn-wide"
+				>
+					{ICONS.plus}
+					Utwórz i przypisz grupę
+				</button>
+			</div>
+		);
+	};
+
+	const renderTutor = () => {
+		const approvedStudents = students.filter((s) => s.isApproved);
+		const pendingCount = students.length - approvedStudents.length;
+		const tabs = [
+			{ id: "gallery", label: "Galerie zrzutów", icon: ICONS.images },
+			{ id: "manage", label: "Zarządzaj uczniami", icon: ICONS.user, badge: pendingCount },
+			{ id: "groups", label: "Zarządzaj grupami", icon: ICONS.group },
+		];
+		return (
+			<div className="cc-root">
+				<header className="cc-topbar">
+					<div className="cc-brand">
+						<span className="cc-brand-mark" aria-hidden="true">
+							∑
+						</span>
+						<span className="cc-brand-name">dcmath</span>
+					</div>
+					<div className="cc-account">
+						<span className="cc-account-text">
+							<span className="cc-account-email">{currentUser?.email}</span>
+							<span className="cc-role">Konto Prowadzącego</span>
+						</span>
+						<span className="cc-topbar-sep" aria-hidden="true"></span>
+						<button
+							type="button"
+							className="cc-icon-btn"
+							onClick={handleLogout}
+							title="Wyloguj się"
+							aria-label="Wyloguj się"
+						>
+							{ICONS.logout}
+						</button>
+					</div>
 				</header>
 
-				<main className="dashboard-main">
-					{isTutor ? (
-						<div className="tutor-layout">
-							<aside className="student-list-container">
-								<h2 className="section-title">Narzędzia</h2>
+				<main className="cc-main">
+					<nav className="cc-subtabs tp-tabs" role="tablist" aria-label="Narzędzia">
+						{tabs.map((tab) => (
+							<button
+								key={tab.id}
+								type="button"
+								role="tab"
+								aria-selected={activeTab === tab.id}
+								className={`cc-subtab ${activeTab === tab.id ? "is-active" : ""}`}
+								onClick={() => {
+									setActiveTab(tab.id);
+									if (tab.id !== "gallery") setSelectedStudent(null);
+								}}
+							>
+								{tab.icon}
+								{tab.label}
+								{tab.badge > 0 && (
+									<span className="tp-tab-badge cc-num">{tab.badge}</span>
+								)}
+							</button>
+						))}
+					</nav>
 
-								<div
-									className="tutor-tabs"
-									style={{
-										display: "flex",
-										flexDirection: "column",
-										gap: "10px",
-										marginBottom: "20px",
-									}}
-								>
-									<button
-										className={`student-item ${activeTab === "manage" ? "active" : ""}`}
-										onClick={() => {
-											setActiveTab("manage");
-											setSelectedStudent(null);
-										}}
-									>
-										Zarządzaj uczniami
-									</button>
-									<button
-										className={`student-item ${activeTab === "gallery" ? "active" : ""}`}
-										onClick={() => setActiveTab("gallery")}
-									>
-										Galerie zrzutów
-									</button>
-									<button
-										className={`student-item ${activeTab === "groups" ? "active" : ""}`}
-										onClick={() => {
-											setActiveTab("groups");
-											setSelectedStudent(null);
-										}}
-									>
-										Zarządzaj Grupami
-									</button>
-								</div>
+					{activeTab === "gallery" && (
+						<div className="tp-layout">
+							<aside className="tp-sidebar">
+								<span className="cc-label">Uczniowie</span>
+								<ul className="tp-list">
+									{approvedStudents.map((student) => (
+										<li key={student.uid}>
+											<button
+												type="button"
+												className={`tp-list-item ${selectedStudent?.uid === student.uid ? "is-active" : ""}`}
+												onClick={() => selectTutorTarget(student)}
+											>
+												<span className="cc-avatar">{ICONS.user}</span>
+												<span className="cc-row-title">
+													{student.name || student.email}
+												</span>
+											</button>
+										</li>
+									))}
+								</ul>
+								{approvedStudents.length === 0 && (
+									<p className="cc-row-sub tp-list-empty">Brak uczniów.</p>
+								)}
 
-								{activeTab === "gallery" && (
+								{groups.length > 0 && (
 									<>
-										<h2
-											className="section-title"
-											style={{ fontSize: "1.2rem", marginTop: "20px" }}
-										>
-											Wybierz ucznia / grupę
-										</h2>
-										<ul
-											className="student-list"
-											style={{ maxHeight: "40vh", overflowY: "auto" }}
-										>
-											{students
-												.filter((s) => s.isApproved)
-												.map((student) => (
-													<li
-														key={student.uid}
-														className={`student-item ${selectedStudent?.uid === student.uid ? "active" : ""}`}
-														onClick={() => setSelectedStudent(student)}
-													>
-														👤 {student.name || student.email}
-													</li>
-												))}
-
-											{groups.length > 0 && (
-												<div
-													style={{
-														color: "var(--muted)",
-														fontSize: "0.8rem",
-														marginTop: "15px",
-														marginBottom: "5px",
-														textTransform: "uppercase",
-														letterSpacing: "1px",
-													}}
-												>
-													Grupy Zespołowe
-												</div>
-											)}
+										<span className="cc-label tp-list-label">
+											Grupy zespołowe
+										</span>
+										<ul className="tp-list">
 											{groups.map((group) => (
-												<li
-													key={group.id}
-													className={`student-item ${selectedStudent?.uid === group.id ? "active" : ""}`}
-													onClick={() =>
-														setSelectedStudent({
-															uid: group.id,
-															name: group.name,
-															email: "Katalog grupowy",
-															isGroup: true,
-														})
-													}
-												>
-													🏫 {group.name}
+												<li key={group.id}>
+													<button
+														type="button"
+														className={`tp-list-item ${selectedStudent?.uid === group.id ? "is-active" : ""}`}
+														onClick={() =>
+															selectTutorTarget({
+																uid: group.id,
+																name: group.name,
+																email: "Katalog grupowy",
+																isGroup: true,
+															})
+														}
+													>
+														<span className="cc-avatar cc-avatar-square">
+															{ICONS.group}
+														</span>
+														<span className="cc-row-title">{group.name}</span>
+													</button>
 												</li>
 											))}
 										</ul>
-										{students.length === 0 && groups.length === 0 && (
-											<p
-												className="gallery-placeholder"
-												style={{ padding: "20px", border: "none" }}
-											>
-												Brak uczniów i grup.
-											</p>
-										)}
 									</>
 								)}
 							</aside>
 
-							<section className="student-details-container">
-								{/* ZAKŁADKA 1: ZARZĄDZANIE UCZNIAMI */}
-								{activeTab === "manage" && (
-									<section
-										className="dashboard-card users-card"
-										style={{
-											background: "var(--glass-bg)",
-											padding: "30px",
-											borderRadius: "var(--r2)",
-											border: "1px solid var(--glass-brd)",
-										}}
-									>
-										<h2 className="section-title">
-											Zarządzanie kontami uczniów
-										</h2>
-										<p style={{ color: "var(--muted)", marginBottom: "20px" }}>
-											Zatwierdzaj nowych uczniów, aby dać im dostęp do tablicy.
-										</p>
-										{renderManagementTable()}
-									</section>
-								)}
-
-								{activeTab === "groups" && (
-									<section
-										className="dashboard-card users-card"
-										style={{
-											background: "var(--glass-bg)",
-											padding: "30px",
-											borderRadius: "var(--r2)",
-											border: "1px solid var(--glass-brd)",
-										}}
-									>
-										<h2 className="section-title">Kreator Grup</h2>
-										<p
-											style={{
-												color: "var(--muted)",
-												marginBottom: "20px",
-											}}
-										>
-											Utwórz wspólną tablicę. Uczniowie w tej grupie zobaczą
-											przycisk dołączenia, a ich zrzuty wpadną do jednego,
-											wspólnego folderu.
-										</p>
-
-										<input
-											type="text"
-											placeholder="Nazwa grupy (np. Klasa 8a - Wtorek 16:00)"
-											value={groupName}
-											onChange={(e) => setGroupName(e.target.value)}
-											style={{
-												width: "100%",
-												padding: "15px",
-												borderRadius: "12px",
-												background: "rgba(0,0,0,0.2)",
-												border: "1px solid var(--glass-brd)",
-												color: "#fff",
-												fontSize: "1rem",
-												marginBottom: "15px",
-												outline: "none",
-											}}
-										/>
-
-										<div
-											className="student-list"
-											style={{
-												marginBottom: "20px",
-												background: "rgba(0,0,0,0.2)",
-												padding: "15px",
-												borderRadius: "12px",
-												maxHeight: "200px",
-												overflowY: "auto",
-											}}
-										>
-											{students
-												.filter((s) => s.isApproved)
-												.map((student) => (
-													<label
-														key={student.uid}
-														className="student-item"
-														style={{
-															display: "flex",
-															alignItems: "center",
-															gap: "15px",
-															cursor: "pointer",
-															border: "none",
-															background: "transparent",
-														}}
-													>
-														<input
-															type="checkbox"
-															style={{
-																width: "18px",
-																height: "18px",
-																accentColor: "var(--cyan)",
-															}}
-															checked={selectedForGroup.includes(student.uid)}
-															onChange={(e) => {
-																if (e.target.checked)
-																	setSelectedForGroup((prev) => [
-																		...prev,
-																		student.uid,
-																	]);
-																else
-																	setSelectedForGroup((prev) =>
-																		prev.filter((id) => id !== student.uid),
-																	);
-															}}
-														/>
-														<span style={{ fontSize: "1rem", color: "#fff" }}>
-															{student.name || student.email}
-														</span>
-													</label>
-												))}
-										</div>
-
-										<button
-											onClick={async () => {
-												if (
-													!groupName.trim() ||
-													selectedForGroup.length === 0
-												) {
-													Swal.fire({
-														toast: true,
-														position: "top-end",
-														icon: "warning",
-														title: "Podaj nazwę i wybierz uczniów.",
-														showConfirmButton: false,
-														timer: 4000,
-													});
-													return;
-												}
-												const newGroupId = push(dbRef(database, "dummy")).key;
-												const participants = {};
-												selectedForGroup.forEach(
-													(uid) => (participants[uid] = true),
-												);
-
-												await set(dbRef(database, `groups/${newGroupId}`), {
-													name: groupName,
-													participants,
-												});
-
-												setGroupName("");
-												setSelectedForGroup([]);
-												Swal.fire({
-													toast: true,
-													position: "top-end",
-													icon: "success",
-													title: "Grupa utworzona!",
-													showConfirmButton: false,
-													timer: 4000,
-												});
-											}}
-											className="btn-join-room"
-											style={{ width: "100%" }}
-										>
-											Utwórz i przypisz grupę
-										</button>
-									</section>
-								)}
-
-								{/* ZAKŁADKA 3: GALERIA */}
-								{activeTab === "gallery" &&
-									(selectedStudent ? (
-										<>
-											<div
-												className="welcome-section"
-												style={{ marginBottom: "40px" }}
-											>
-												<h1
-													style={{ fontSize: "1.8rem", marginBottom: "10px" }}
-												>
-													{selectedStudent.name || selectedStudent.email}
-												</h1>
-												<p style={{ marginBottom: "20px" }}>
-													Przeglądaj historię lekcji lub dołącz do aktywnej
-													tablicy {selectedStudent.isGroup ? "grupy" : "ucznia"}
-													.
-												</p>
-												<button
-													onClick={() =>
-														navigate(`/room/${selectedStudent.uid}`)
-													}
-													className="btn-join-room"
-												>
-													Rozpocznij lekcję
-												</button>
-											</div>
-
-											<section className="history-section">
-												<h2 className="section-title">Historia zajęć</h2>
-												{renderGallery()}
-											</section>
-										</>
-									) : (
-										<div className="welcome-section">
-											<h1>Galerie uczniów i grup</h1>
-											<p>
-												Wybierz ucznia lub grupę z listy po lewej stronie, aby
-												wyświetlić zrzuty ekranu i dołączyć do pokoju.
-											</p>
-										</div>
-									))}
-							</section>
+							<section className="tp-content">{renderTutorGallery()}</section>
 						</div>
-					) : (
-						<>
-							<section className="welcome-section">
-								<h1>Panel Ucznia</h1>
-								<p style={{ marginBottom: "30px" }}>
-									Witaj w wirtualnej przestrzeni do nauki matematyki.
-								</p>
-
-								<div
-									style={{
-										display: "flex",
-										gap: "20px",
-										justifyContent: "center",
-										flexWrap: "wrap",
-									}}
-								>
-									<button
-										onClick={() => navigate(`/room/${currentUser.uid}`)}
-										className="btn-join-room"
-									>
-										Moja Tablica
-									</button>
-
-									{groups
-										.filter(
-											(g) => g.participants && g.participants[currentUser.uid],
-										)
-										.map((group) => (
-											<button
-												key={group.id}
-												onClick={() => navigate(`/room/${group.id}`)}
-												className="btn-join-room"
-												style={{
-													background:
-														"linear-gradient(90deg, #ef4444, #f97316)",
-													boxShadow: "0 5px 25px rgba(239, 68, 68, 0.4)",
-												}}
-											>
-												🏫 Grupa: {group.name}
-											</button>
-										))}
-								</div>
-							</section>
-
-							<section className="history-section">
-								<h2 className="section-title">Historia zajęć</h2>
-
-								{/* Zakładki do przełączania się między galerią prywatną a grupową */}
-								<div
-									className="management-tabs"
-									style={{
-										display: "flex",
-										gap: "10px",
-										marginBottom: "20px",
-										flexWrap: "wrap",
-									}}
-								>
-									<button
-										className={`btn-filter ${!activeStudentGallery || activeStudentGallery === currentUser.uid ? "active" : ""}`}
-										onClick={() => setActiveStudentGallery(currentUser.uid)}
-									>
-										Moje Prywatne
-									</button>
-									{groups
-										.filter(
-											(g) => g.participants && g.participants[currentUser.uid],
-										)
-										.map((group) => (
-											<button
-												key={group.id}
-												className={`btn-filter ${activeStudentGallery === group.id ? "active" : ""}`}
-												onClick={() => setActiveStudentGallery(group.id)}
-											>
-												🏫 {group.name}
-											</button>
-										))}
-								</div>
-
-								{renderGallery()}
-							</section>
-						</>
 					)}
+
+					{activeTab === "manage" && renderTutorManagement()}
+					{activeTab === "groups" && renderTutorGroups()}
 				</main>
 			</div>
+		);
+	};
 
+	return (
+		<>
+			{isTutor ? renderTutor() : renderStudent()}
 			{previewModal}
 		</>
 	);
