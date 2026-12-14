@@ -85,3 +85,40 @@
 .preview-toolbar .btn-close-modal{background:#f1ede3 !important;color:#0d1320 !important;border:0 !important;border-radius:10px !important;font-weight:700 !important}
 .preview-toolbar .btn-close-modal:hover{background:#fff !important}
 .preview-image-container{background:#0d1320 !important}
+
+/* ---------- Zarządzanie grupami: lista grup z członkami ---------- */
+.cc-root .tp-groups{display:flex;flex-direction:column;gap:22px}
+.cc-root .tp-groups-stats{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cc-root .tp-stat{font-size:13px;font-weight:600;color:var(--text-2);background:var(--board);border:1px solid var(--line);
+  border-radius:999px;padding:6px 12px}
+.cc-root .tp-stat .cc-num{color:var(--chalk-y);font-weight:800;margin-right:2px}
+.cc-root .tp-group-list{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(380px,100%),1fr));gap:14px}
+.cc-root .tp-group{display:flex;flex-direction:column;gap:14px;background:var(--board);border:1px solid var(--line);border-radius:14px;padding:16px}
+.cc-root .tp-group-head{display:flex;align-items:center;gap:12px}
+.cc-root .tp-group-head .cc-avatar{width:42px;height:42px;color:var(--chalk-y);flex:none}
+.cc-root .tp-group-head .cc-row-text{flex:1;min-width:0}
+.cc-root .tp-group-name{display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-root .tp-group-actions{display:flex;align-items:center;gap:4px;flex:none}
+.cc-root .tp-group-actions .cc-btn .i{width:16px;height:16px}
+.cc-root .tp-group-empty{padding:2px 2px 0;font-style:italic}
+.cc-root .tp-members{list-style:none;display:flex;flex-wrap:wrap;gap:8px}
+.cc-root .tp-member{display:inline-flex;align-items:center;gap:4px;max-width:100%;background:var(--surface-2);border:1px solid var(--line-2);
+  border-radius:999px;padding:4px 4px 4px 12px;color:var(--text);font-size:14px;font-weight:600}
+.cc-root .tp-member.is-plain{padding-right:12px;color:var(--text-2)}
+.cc-root .tp-member.is-missing{color:var(--muted);border-style:dashed}
+.cc-root .tp-member-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-root .tp-member-remove{display:inline-grid;place-items:center;width:26px;height:26px;flex:none;border:0;border-radius:999px;
+  background:transparent;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;transition:background .15s,color .15s}
+.cc-root .tp-member-remove:hover{background:rgba(232,138,132,.15);color:var(--danger)}
+.cc-root .tp-group-add{display:flex;gap:8px;margin-top:auto;padding-top:12px;border-top:1px dashed var(--line-2)}
+.cc-root .tp-select{flex:1;min-width:0;padding:9px 12px;font-size:14px;cursor:pointer;appearance:auto}
+.cc-root .tp-select:disabled{opacity:.55;cursor:default}
+.cc-root .tp-select option{background:var(--surface);color:var(--text)}
+.cc-root .tp-nogroup{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+
+@media (max-width:820px){
+  .cc-root .tp-group-head{flex-wrap:wrap}
+  .cc-root .tp-group-actions{width:100%}
+  .cc-root .tp-group-actions .cc-btn{flex:1;justify-content:center}
+  .cc-root .tp-group-add{flex-direction:column}
+}

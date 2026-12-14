@@ -67,6 +67,9 @@ const Dashboard = () => {
 	const [groups, setGroups] = useState([]);
 	const [selectedForGroup, setSelectedForGroup] = useState([]);
 	const [groupName, setGroupName] = useState("");
+	// grupa -> uid ucznia wybranego w polu "Dodaj ucznia"
+	const [groupAddPick, setGroupAddPick] = useState({});
+	const [showGroupCreator, setShowGroupCreator] = useState(false);
 	const [activeStudentGallery, setActiveStudentGallery] = useState(null);
 	const [studentMonth, setStudentMonth] = useState("all");
 	const [studentSortNewest, setStudentSortNewest] = useState(true);
@@ -826,6 +829,7 @@ const Dashboard = () => {
 
 		setGroupName("");
 		setSelectedForGroup([]);
+		setShowGroupCreator(false);
 		Swal.fire({
 			toast: true,
 			position: "top-end",
@@ -833,6 +837,74 @@ const Dashboard = () => {
 			title: "Grupa utworzona!",
 			showConfirmButton: false,
 			timer: 4000,
+		});
+	};
+
+	const toast = (icon, title) =>
+		Swal.fire({
+			toast: true,
+			position: "top-end",
+			icon,
+			title,
+			showConfirmButton: false,
+			timer: 3000,
+		});
+
+	// Członkostwo = groups/{id}/participants/{uid}: true
+	// (to samo pole czyta panel ucznia, żeby pokazać mu jego grupy).
+	const addStudentToGroup = async (groupId) => {
+		const uid = groupAddPick[groupId];
+		if (!uid) return;
+		try {
+			await set(dbRef(database, `groups/${groupId}/participants/${uid}`), true);
+			setGroupAddPick((prev) => ({ ...prev, [groupId]: "" }));
+			toast("success", "Dodano ucznia do grupy");
+		} catch (err) {
+			console.error("Błąd dodawania do grupy:", err);
+			toast("error", "Nie udało się dodać ucznia.");
+		}
+	};
+
+	const removeStudentFromGroup = (group, uid, label) => {
+		Swal.fire({
+			title: "Usunąć z grupy?",
+			text: `${label} przestanie widzieć grupę „${group.name}”. Konto ucznia i zrzuty grupy zostają.`,
+			icon: "question",
+			showCancelButton: true,
+			confirmButtonColor: "#ef4444",
+			confirmButtonText: "Usuń z grupy",
+			cancelButtonText: "Anuluj",
+		}).then(async (result) => {
+			if (!result.isConfirmed) return;
+			try {
+				await remove(dbRef(database, `groups/${group.id}/participants/${uid}`));
+				toast("success", "Usunięto ucznia z grupy");
+			} catch (err) {
+				console.error("Błąd usuwania z grupy:", err);
+				toast("error", "Nie udało się usunąć ucznia z grupy.");
+			}
+		});
+	};
+
+	const deleteGroup = (group) => {
+		Swal.fire({
+			title: "Usunąć grupę?",
+			text: `Grupa „${group.name}” zniknie z list uczniów. Zapisane zrzuty tablicy grupy nie zostaną skasowane.`,
+			icon: "warning",
+			showCancelButton: true,
+			confirmButtonColor: "#ef4444",
+			confirmButtonText: "Usuń grupę",
+			cancelButtonText: "Anuluj",
+		}).then(async (result) => {
+			if (!result.isConfirmed) return;
+			try {
+				await remove(dbRef(database, `groups/${group.id}`));
+				if (selectedStudent?.uid === group.id) setSelectedStudent(null);
+				toast("success", "Grupa usunięta");
+			} catch (err) {
+				console.error("Błąd usuwania grupy:", err);
+				toast("error", "Nie udało się usunąć grupy.");
+			}
 		});
 	};
 
@@ -1121,17 +1193,43 @@ const Dashboard = () => {
 
 	const renderTutorGroups = () => {
 		const approved = students.filter((s) => s.isApproved);
-		return (
-			<div className="tp-card">
+		const studentLabel = (s) => s.name || s.email || "Uczeń";
+		const plural = (n, one, few, many) => {
+			const d = n % 10;
+			const dd = n % 100;
+			if (n === 1) return one;
+			if (d >= 2 && d <= 4 && !(dd >= 12 && dd <= 14)) return few;
+			return many;
+		};
+		const byUid = new Map(students.map((s) => [s.uid, s]));
+		const sortedGroups = [...groups].sort((a, b) =>
+			(a.name || "").localeCompare(b.name || "", "pl"),
+		);
+		const inAnyGroup = new Set(
+			groups.flatMap((g) => Object.keys(g.participants || {})),
+		);
+		const withoutGroup = approved.filter((s) => !inAnyGroup.has(s.uid));
+
+		const creator = (
+			<div className="tp-card tp-creator">
 				<div className="tp-card-head">
 					<div>
-						<span className="cc-label">Grupy</span>
+						<span className="cc-label">Nowa grupa</span>
 						<h2 className="cc-h2">Kreator grup</h2>
 						<p className="cc-row-sub">
 							Utwórz wspólną tablicę. Uczniowie w tej grupie zobaczą przycisk
 							dołączenia, a ich zrzuty wpadną do jednego, wspólnego folderu.
 						</p>
 					</div>
+					{groups.length > 0 && (
+						<button
+							type="button"
+							className="cc-btn cc-btn-sm cc-btn-ghost"
+							onClick={() => setShowGroupCreator(false)}
+						>
+							Anuluj
+						</button>
+					)}
 				</div>
 
 				<label className="tp-field">
@@ -1140,6 +1238,7 @@ const Dashboard = () => {
 						type="text"
 						className="tp-input"
 						placeholder="np. Klasa 8a - Wtorek 16:00"
+						autoFocus={groups.length > 0}
 						value={groupName}
 						onChange={(e) => setGroupName(e.target.value)}
 					/>
@@ -1177,9 +1276,7 @@ const Dashboard = () => {
 												);
 										}}
 									/>
-									<span className="tp-check-name">
-										{student.name || student.email}
-									</span>
+									<span className="tp-check-name">{studentLabel(student)}</span>
 								</label>
 							);
 						})}
@@ -1194,6 +1291,192 @@ const Dashboard = () => {
 					{ICONS.plus}
 					Utwórz i przypisz grupę
 				</button>
+			</div>
+		);
+
+		return (
+			<div className="tp-groups">
+				<div className="tp-card">
+					<div className="tp-card-head">
+						<div>
+							<span className="cc-label">Grupy</span>
+							<h2 className="cc-h2">Zarządzaj grupami</h2>
+							<p className="cc-row-sub">
+								Każda grupa ma wspólną tablicę. Tutaj widzisz, kto do niej
+								należy, i możesz dodawać lub usuwać uczniów.
+							</p>
+						</div>
+						<div className="tp-groups-stats">
+							<span className="tp-stat">
+								<span className="cc-num">{groups.length}</span>{" "}
+								{plural(groups.length, "grupa", "grupy", "grup")}
+							</span>
+							<span className="tp-stat">
+								<span className="cc-num">{withoutGroup.length}</span> bez grupy
+							</span>
+							{!showGroupCreator && groups.length > 0 && (
+								<button
+									type="button"
+									className="cc-btn cc-btn-sm cc-btn-accent"
+									onClick={() => setShowGroupCreator(true)}
+								>
+									{ICONS.plus}
+									Nowa grupa
+								</button>
+							)}
+						</div>
+					</div>
+
+					{groups.length === 0 ? (
+						<div className="cc-empty tp-empty-sm">
+							<span className="cc-empty-icon" aria-hidden="true"></span>
+							<p className="cc-empty-title">
+								Nie masz jeszcze żadnej grupy. Utwórz pierwszą poniżej.
+							</p>
+						</div>
+					) : (
+						<ul className="tp-group-list">
+							{sortedGroups.map((group) => {
+								const memberIds = Object.keys(group.participants || {});
+								const members = memberIds
+									.map((uid) => ({ uid, student: byUid.get(uid) }))
+									.sort((a, b) =>
+										(a.student ? studentLabel(a.student) : "~").localeCompare(
+											b.student ? studentLabel(b.student) : "~",
+											"pl",
+										),
+									);
+								const candidates = approved
+									.filter((s) => !memberIds.includes(s.uid))
+									.sort((a, b) =>
+										studentLabel(a).localeCompare(studentLabel(b), "pl"),
+									);
+								const pick = groupAddPick[group.id] || "";
+								return (
+									<li key={group.id} className="tp-group">
+										<div className="tp-group-head">
+											<span className="cc-avatar cc-avatar-square">
+												{ICONS.group}
+											</span>
+											<span className="cc-row-text">
+												<span className="cc-row-title tp-group-name">
+													{group.name}
+												</span>
+												<span className="cc-row-sub">
+													<span className="cc-num">{memberIds.length}</span>{" "}
+													{memberIds.length === 1 ? "uczeń" : "uczniów"}
+												</span>
+											</span>
+											<span className="tp-group-actions">
+												<button
+													type="button"
+													className="cc-btn cc-btn-sm cc-btn-ghost"
+													onClick={() => navigate(`/room/${group.id}`)}
+												>
+													Otwórz tablicę {ICONS.arrow}
+												</button>
+												<button
+													type="button"
+													className="cc-icon-btn cc-icon-btn-danger"
+													onClick={() => deleteGroup(group)}
+													title="Usuń grupę"
+													aria-label={`Usuń grupę ${group.name}`}
+												>
+													{ICONS.trash}
+												</button>
+											</span>
+										</div>
+
+										{members.length === 0 ? (
+											<p className="cc-row-sub tp-group-empty">
+												W tej grupie nie ma jeszcze uczniów.
+											</p>
+										) : (
+											<ul className="tp-members">
+												{members.map(({ uid, student }) => {
+													const label = student
+														? studentLabel(student)
+														: "Usunięte konto";
+													return (
+														<li
+															key={uid}
+															className={`tp-member ${student ? "" : "is-missing"}`}
+															title={student?.email || uid}
+														>
+															<span className="tp-member-name">{label}</span>
+															<button
+																type="button"
+																className="tp-member-remove"
+																onClick={() =>
+																	removeStudentFromGroup(group, uid, label)
+																}
+																title="Usuń z grupy"
+																aria-label={`Usuń ${label} z grupy`}
+															>
+																×
+															</button>
+														</li>
+													);
+												})}
+											</ul>
+										)}
+
+										<div className="tp-group-add">
+											<select
+												className="tp-input tp-select"
+												value={pick}
+												disabled={candidates.length === 0}
+												onChange={(e) =>
+													setGroupAddPick((prev) => ({
+														...prev,
+														[group.id]: e.target.value,
+													}))
+												}
+												aria-label={`Dodaj ucznia do grupy ${group.name}`}
+											>
+												<option value="">
+													{candidates.length === 0
+														? "Wszyscy uczniowie są już w tej grupie"
+														: "Wybierz ucznia do dodania…"}
+												</option>
+												{candidates.map((s) => (
+													<option key={s.uid} value={s.uid}>
+														{studentLabel(s)}
+														{s.name && s.email ? ` (${s.email})` : ""}
+													</option>
+												))}
+											</select>
+											<button
+												type="button"
+												className="cc-btn cc-btn-sm cc-btn-accent"
+												disabled={!pick}
+												onClick={() => addStudentToGroup(group.id)}
+											>
+												{ICONS.plus}
+												Dodaj
+											</button>
+										</div>
+									</li>
+								);
+							})}
+						</ul>
+					)}
+
+					{withoutGroup.length > 0 && groups.length > 0 && (
+						<div className="tp-nogroup">
+							<span className="cc-label">Uczniowie bez grupy</span>
+							<ul className="tp-members">
+								{withoutGroup.map((s) => (
+									<li key={s.uid} className="tp-member is-plain" title={s.email}>
+										<span className="tp-member-name">{studentLabel(s)}</span>
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+				</div>
+
+				{(showGroupCreator || groups.length === 0) && creator}
 			</div>
 		);
 	};
