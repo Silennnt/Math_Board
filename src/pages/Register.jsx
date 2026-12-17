@@ -4,6 +4,7 @@ import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
 import { ref, set } from "firebase/database";
 import { useNavigate, Link } from "react-router-dom";
 import "./Login.css";
+import TopNav from "../components/TopNav";
 import Swal from "sweetalert2";
 
 const Register = () => {
@@ -60,7 +61,8 @@ const Register = () => {
 
 	return (
 		<>
-			<div className="login-container">
+			<div className="login-container register-container">
+				<TopNav />
 				<div className="login-card">
 					<h1 className="login-title">Rejestracja</h1>
 					<p className="login-subtitle">Konto ucznia</p>
